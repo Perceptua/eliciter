@@ -19,14 +19,17 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The sibling repos (indexia, perceptua, audua) are expected next to this checkout, so the
+# defaults follow wherever the projects directory lives; .env overrides any of them.
+PROJECTS = os.path.dirname(ROOT)
 
 DEFAULTS = {
-    "ELICITER_INDEXIA_ROOT": "/home/aphorikles/indexia",
-    "ELICITER_PERCEPTUA_POSTS": "/home/aphorikles/perceptua/_posts",
+    "ELICITER_INDEXIA_ROOT": os.path.join(PROJECTS, "indexia"),
+    "ELICITER_PERCEPTUA_POSTS": os.path.join(PROJECTS, "perceptua", "_posts"),
     "ELICITER_MISC_DIR": os.path.join(ROOT, "misc"),
     "ELICITER_TWEETS_DIR": os.path.join(ROOT, "tweets"),
     "ELICITER_BOOKS_DIR": os.path.join(ROOT, "books"),
-    "ELICITER_AUDUA_ROOT": "/home/aphorikles/audua/processing/output",
+    "ELICITER_AUDUA_ROOT": os.path.join(PROJECTS, "audua", "processing", "output"),
     "ELICITER_ARXIV_LOOKBACK_DAYS": "7",
     "ELICITER_ARXIV_MAX_RESULTS": "300",
     "ELICITER_ARXIV_DELAY": "3.0",
@@ -63,6 +66,20 @@ def _apply(env, override=False):
             os.environ[k] = v
 
 
+PATH_SETTINGS = ("ELICITER_INDEXIA_ROOT", "ELICITER_PERCEPTUA_POSTS", "ELICITER_AUDUA_ROOT",
+                 "ELICITER_MISC_DIR", "ELICITER_TWEETS_DIR", "ELICITER_BOOKS_DIR")
+
+
+def _resolve_paths():
+    """Make every path setting absolute: `~` expands, and a relative value (e.g.
+    `../indexia` in .env) is taken relative to this repo, not to whatever directory
+    the command happened to be run from."""
+    for k in PATH_SETTINGS:
+        v = os.environ.get(k)
+        if v:
+            os.environ[k] = os.path.normpath(os.path.join(ROOT, os.path.expanduser(v)))
+
+
 def bootstrap():
     """Load config, export what notelib needs, and put indexia/scripts on sys.path.
 
@@ -72,6 +89,7 @@ def bootstrap():
     """
     _apply(_load_env_file(os.path.join(ROOT, ".env")))
     _apply(DEFAULTS)
+    _resolve_paths()
 
     indexia_root = os.environ["ELICITER_INDEXIA_ROOT"]
     scripts = os.path.join(indexia_root, "scripts")
