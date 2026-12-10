@@ -539,11 +539,14 @@ terms are stated.
 All in `.env` (copy `.env.example`). **No secret is duplicated** — the ArcadeDB password is
 read from `indexia/docker/.env` at run time, so rotating it there is enough.
 
+Relative paths (the defaults, or a value in `.env`) resolve against this repo's root, so
+indexia, perceptua and audua are found as sibling checkouts wherever the projects directory lives.
+
 | Setting | Default | |
 |---|---|---|
-| `ELICITER_INDEXIA_ROOT` | `~/indexia` | the graph; its `docker/.env` supplies the password |
-| `ELICITER_PERCEPTUA_POSTS` | `~/perceptua/_posts` | |
-| `ELICITER_AUDUA_ROOT` | `~/audua/processing/output` | sessions count while within 30 days |
+| `ELICITER_INDEXIA_ROOT` | `../indexia` | the graph; its `docker/.env` supplies the password |
+| `ELICITER_PERCEPTUA_POSTS` | `../perceptua/_posts` | |
+| `ELICITER_AUDUA_ROOT` | `../audua/processing/output` | sessions count while within 30 days |
 | `ELICITER_MISC_DIR` | `misc/` | dropped and scanned writing; gitignored |
 | `ELICITER_ARXIV_KEEP` | `3` | queue cap |
 | `ELICITER_ARXIV_LOOKBACK_DAYS` | `7` | |

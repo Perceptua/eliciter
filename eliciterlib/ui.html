@@ -671,7 +671,7 @@ function paint() {
       // any more than it can start the writing one. Both hand over a command instead.
       : `<div class="empty">No prompts yet.<br><br>
            <code>bash scripts/gather.sh</code> reads your sources (cron does this each
-           morning),<br>then open a session in <code>~/eliciter</code> and ask for prompts.
+           morning),<br>then open a session in the <code>eliciter</code> repo and ask for prompts.
            <br><br>They appear here as soon as the session renders them.</div>`;
   } else if (tab === "tweets") {
     const all = S.tweets || [], statusOf = c => c.status || "open";
@@ -689,7 +689,7 @@ function paint() {
     v.innerHTML = bar + (all.length
       ? shown.map(tweetCard).join("")
       : `<div class="empty">No drafts yet.<br><br>
-           Open a session in <code>~/eliciter</code> and say you want to write tweets.
+           Open a session in the <code>eliciter</code> repo and say you want to write tweets.
            <br>It pitches a topic from your recent reading &amp; writing; you write the tweet
            together,<br>and each one you call finished lands here, ready to post.</div>`);
   } else if (tab === "papers") {
