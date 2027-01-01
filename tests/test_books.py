@@ -68,6 +68,14 @@ class TestBookStore(unittest.TestCase):
         self.assertEqual((b["started"], b["finished"]), ("2027-01-02", "2027-01-09"))
         b = bookstore.mark(name, "reading", today="2027-01-10", root=self.root)
         self.assertEqual((b["started"], b["finished"]), ("2027-01-02", ""))
+        b = bookstore.mark(name, "finished", started="2026-12-25", finished="2027-01-05",
+                           today="2027-01-10", root=self.root)       # dates given win
+        self.assertEqual((b["started"], b["finished"]), ("2026-12-25", "2027-01-05"))
+        b = bookstore.mark(name, "planned", started="", root=self.root)
+        self.assertEqual((b["status"], b["started"], b["finished"]), ("planned", "", ""))
+        with self.assertRaises(bookstore.BookStoreError):
+            bookstore.mark(name, "finished", started="2027-01-05", finished="2027-01-01",
+                           root=self.root)
         paper, _ = self.add("A Paper", status="planned", started="", kind="paper",
                             access="https://example.org/a")
         b = bookstore.mark(paper, "finished", today="2027-01-09", root=self.root)

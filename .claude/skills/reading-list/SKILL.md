@@ -65,7 +65,7 @@ bash scripts/reading.sh update coriolanus-william-shakespeare --status finished 
 Only the flags given change. `--finished ""` clears an end date. Something `planned` or
 `reading` cannot carry an end date, so set the status in the same call. "Not for me" is
 `abandoned`; it stays on record so that a later search does not offer it again. The Reading
-tab's buttons do the same, dated today.
+tab's buttons do the same, and ask for the dates.
 
 `bash scripts/reading.sh demo` writes sample plays flagged `demo: true`, and `demo --clear`
 removes exactly those. Samples are never gathered.

@@ -38,9 +38,8 @@ a recommendation), and a browser cannot start a session, which is the same bound
 
 What is left is everything that is genuinely a fact or a decision *you* make: the reading list and
 its statuses, the prompts and their material, the tweet drafts and which you posted,
-the source catalogue, and ad-hoc arxiv search
-with a one-click add — searching for a paper by name and saving it is your call, not a
-ranking. So the page shows, opens, and records; it does not choose.
+and the catalogue of your notes and writing. Finding something to read is a judgement too, so
+it is a session's (the `find-reading` skill). So the page shows, opens, and records; it does not choose.
 
 **Source material is served separately from state.** `/api/state` is polled every twenty
 seconds and has to stay cheap, so it carries prompts and the reading list and nothing else.
@@ -145,7 +144,7 @@ def _first_lines(text, n=2, width=180):
 
 
 # Each kind of input, newest first, as catalogue rows (metadata and a preview, no bodies).
-# The Sources tab opens with every kind collapsed and asks for a kind only when you expand
+# The Writing tab opens with every kind collapsed and asks for a kind only when you expand
 # it, ten rows at a time — so opening the tab reads nothing, and expanding tweets does not
 # also read every audua transcript. `source` is the name the reader (`source_detail`)
 # opens a row's ref under.
@@ -395,15 +394,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, fh.read(), "text/html; charset=utf-8")
             if url.path == "/api/state":
                 return self._json(200, state_payload())
-            if url.path == "/api/search":
-                term = (q.get("q") or [""])[0]
-                results = arxiv.search(term, max_results=int((q.get("n") or [20])[0]),
-                                       log=lambda *_: None)
-                listed = {books.arxiv_id(b["access"]) for b in books.load()}
-                for r in results:
-                    r["listed"] = books.arxiv_id(r["id"]) in listed
-                return self._json(200, {"query": term, "results": results})
-            # One kind of input, a page at a time. Not part of /api/state: the Sources tab
+            # One kind of input, a page at a time. Not part of /api/state: the Writing tab
             # asks when a card is expanded and when you press "load more", and never polls.
             if url.path == "/api/sources":
                 return self._json(200, source_page((q.get("kind") or [""])[0],
@@ -436,7 +427,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/api/reading":
                 with _lock:
-                    bookstore.mark(body["ref"], body["status"])
+                    bookstore.mark(body["ref"], body["status"],
+                                   started=body.get("started"), finished=body.get("finished"))
                 return self._json(200, state_payload())
             # Deciding about a prompt is the same kind of act as marking a paper read: a
             # record of what *you* did, kept in eliciter's own state. It is not the UI
@@ -464,18 +456,6 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         tweetrun.decide(int(body["n"]), st, title=body.get("title"))
                 return self._json(200, state_payload())
-            if url.path == "/api/add":
-                paper = body["paper"]
-                aid = books.arxiv_id(paper.get("id"))
-                if not aid:             # the search is arxiv's, and arxiv is open to read
-                    raise ValueError("only an arxiv result can be added from here")
-                with _lock:
-                    name, _ = bookstore.add(
-                        " ".join(str(paper.get("title") or "").split()),
-                        ", ".join(paper.get("authors") or []) or "unknown", "planned",
-                        kind="paper", access=f"https://arxiv.org/abs/{aid}",
-                        summary=str(paper.get("abstract") or ""), holds="abstract")
-                return self._json(200, {"added": name})
             return self._send(404, "not found", "text/plain")
         except run.StaleRun as e:
             # 409, not 404: the request was well formed and the prompt exists — it is just

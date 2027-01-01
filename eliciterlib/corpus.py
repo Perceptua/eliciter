@@ -47,7 +47,7 @@ def recent_notes(db, limit=12):
 
 def notes_page(db, offset=0, limit=10):
     """A page of active notes, newest first, and how many there are in all — for the
-    Sources tab, which pages through the whole corpus ten at a time."""
+    Writing tab, which pages through the whole corpus ten at a time."""
     total = notelib.first_row(db.query(
         "SELECT count(*) AS n FROM Note WHERE status = 'active'")) or {}
     rows = notelib.rows(db.query(

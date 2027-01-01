@@ -53,15 +53,15 @@ bash scripts/ui.sh stop
 bash scripts/ui.sh status
 ```
 
-Five tabs in two groups. **Outputs** are where something new can come out of eliciter:
+Four tabs in two groups. **Outputs** are where something new can come out of eliciter:
 **Prompts** (the passages in full, one click to open any source whole, and ✓/✗ to say you
 have responded or that it is not for you), **Tweets** (tweets you finalized in a session, with a character count, copy,
-and "Posted this" to save what you sent), **Reading** (your list: reading now, to read, done,
-each with a link to read it unless you own it), and **Search** (ad-hoc arxiv, one click to add).
-**Inputs** is one tab, **Sources**: the other things eliciter reads, one card per kind — notes,
-posts, misc, tweets and recordings.
-It opens with every card collapsed; expanding one shows its newest ten, with "Load 10
-more", and every row opens in the reader. The header holds the arxiv search.
+and "Posted this" to save what you sent). **Inputs** are what it draws on:
+**Reading** (your list: reading now, to read, done, each with a link to read it unless you own
+it, in sections that open and close) and **Writing** (your own material, one card per kind: notes, posts, misc, tweets and
+recordings). Writing opens with every card collapsed; expanding one shows its newest ten, with "Load 10
+more", and every row opens in the reader. There is no search here: ask a session
+for something to read.
 
 **Every source a prompt names is one click away.** A prompt is its passages, shown in
 full, and "read it whole" pulls up the post or transcript or note in a reader — so checking whether a connection is real never means
@@ -530,7 +530,7 @@ eliciterlib/
   readonly.py  the gate — the only path to any source
   config.py    bootstrap: paths, indexia's docker/.env, sys.path for notelib
   status.py    papers you turned down (and read before the list): never offered again
-  arxiv.py     the Atom sweep and ad-hoc search
+  arxiv.py     the Atom sweep
   rank.py      the interest profile — orders the sweep, no longer gates it
   candidates.py  a sweep's papers, held for a session to read and recommend from
   corpus.py    indexia adapter: moves 3–6 → Signals

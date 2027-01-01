@@ -1,6 +1,6 @@
 ---
 name: eliciter-ui
-description: Serve and use eliciter's local web UI — the reading list with status, the writing prompts with their sources, the tweet drafts and voice profile, ad-hoc arxiv search, and the handoff to a writing session. Use when the user asks to open/start/serve the eliciter UI, wants a visual or browser view of their reading list or prompts, or asks to search arxiv for a specific paper and add it to the reading list.
+description: Serve and use eliciter's local web UI — the reading list with status, the writing prompts with their sources, the tweet drafts and voice profile, and the handoff to a writing session. Use when the user asks to open/start/serve the eliciter UI, wants a visual or browser view of their reading list, prompts or writing. The page cannot search for papers; for that use the find-reading skill.
 ---
 
 # The local UI
@@ -66,9 +66,9 @@ the trust boundary in place of loopback, and there is still no login. Do not pas
 the user asks for it. The exact URL comes from the tailnet at runtime, so it is in the log,
 not predictable by the wrapper.
 
-## Five tabs, in two groups
+## Four tabs, in two groups
 
-**Outputs** — the tabs where something new can come out (a prompt, a tweet, something to read):
+**Outputs** — the tabs where something new can come out (a prompt, a tweet):
 
 - **Prompts** — each one sets passages from the user's reading and writing side by side, in full,
   and asks what they say to them. "read it whole" opens a passage's source in the reader;
@@ -90,20 +90,19 @@ not predictable by the wrapper.
   **↺ Back on offer** work as on Prompts. The run bar shows when the voice profile was
   built, flags it **stale** when tweets have changed since, and opens `state/voice.md`.
   The CLI twin is `scripts/tweets.sh show|revise|posted|stats|reject|reopen`.
-- **Reading** — the reading list: books, papers and essays, as reading now, to read and done.
-  "Read it" opens an entry's open copy. Start, Finished and "Not for me" record what the user
-  did, dated today; other dates and corrections are the `reading-list` skill's. Nothing
+
+**Inputs** — what it draws on, on the right of the nav:
+
+- **Reading** — the reading list: books, papers and essays, as reading now, to read and done:
+  collapsible sections, with only Reading now open at first.
+  "Read it" opens an entry's open copy. Buttons filter by kind. Start, Finished, "Not for me" and
+  "↺" move an entry between sections, asking for its start and end dates (today, unless known);
+  "Dates…" corrects them. Other changes are the `reading-list` skill's. Nothing
   arrives here unless the user chose it.
-- **Search** — ad-hoc arxiv results, with "+ Add to reading list".
-
-**Inputs** — one tab, on the right of the nav:
-
-- **Sources** — the other things eliciter reads, one card per kind: indexia notes, perceptua
+- **Writing** — the user's own material, one card per kind: indexia notes, perceptua
   posts, misc dropped writing, tweets and audua recordings. The tab opens with **every card
   collapsed**; expanding one fetches its newest ten from `/api/sources?kind=…`, and **Load 10
   more** pages on. Every row opens in the reader.
-
-The header holds the arxiv search box.
 
 **There is no "Elicit prompts" button, deliberately.** Prompts are written by a Claude
 session that has read `state/material.json` (the `elicit-writing` skill) — a browser cannot
@@ -117,7 +116,7 @@ what was last deliberately written.
 
 Anything the page names, it can open. A prompt's own source, a **connection** in its margin
 ("shares `agent`, `exchange` with …"), a **member** of a cross-source confluence, and every
-row in Sources all use the same reader: full text, plus the real path on disk (or the arxiv
+row in Writing all use the same reader: full text, plus the real path on disk (or the arxiv
 URL), because the point is that the user can go the rest of the way themselves.
 
 Two endpoints back it, both pure reads through the gate:
@@ -128,17 +127,10 @@ Two endpoints back it, both pure reads through the gate:
 | `GET /api/source?source=&ref=` | one item in full, with `where` (also `source=voice&ref=profile`) |
 
 They are **deliberately not part of `/api/state`**, which the page polls every 20s (and the
-poll does not repaint the Sources tab). A kind reads every post or transcript off disk;
+poll does not repaint the Writing tab). A kind reads every post or transcript off disk;
 folding that into the poll would do it three times a minute for a card that may never be
 opened. If you add to the page, keep that
 split — fetch source material on demand.
-
-## The Search tab finds a paper you have in mind
-
-It asks arxiv only, with no date window and no interest profile. Finding reading **on a topic**
-is a session's job: the `find-reading` skill searches more widely, reads what it finds and
-recommends. Plain words are wrapped in `all:`; a query using an arxiv field prefix (`ti:`,
-`au:`, `abs:`, `cat:`) is passed through untouched.
 
 ## Session spawning is a copy, not a click
 

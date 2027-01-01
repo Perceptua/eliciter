@@ -4,7 +4,7 @@
 holds a record of *you* — what you read and when — so it is gitignored and has exactly one
 writer, for acts you take in a session:
 
-  * adding a work (`scripts/reading.sh add`, or **+ Add** on a search result in the UI), and
+  * adding a work (`scripts/reading.sh add`, or `sweep.sh save`), and
   * updating one you already added — starting it, finishing it, abandoning it, fixing a date
     (`scripts/reading.sh update`, or the buttons on the Reading tab).
 
@@ -173,9 +173,9 @@ def update(ref, root=None, **changes):
     return b
 
 
-def mark(ref, status, today=None, root=None):
-    """Move an entry along, with the dates that follow from saying so today. What the
-    Reading tab's buttons do; a date that is not today's goes through `update`."""
+def mark(ref, status, started=None, finished=None, today=None, root=None):
+    """Move an entry along. What the Reading tab's buttons do. Dates given are used as they
+    are, "" meaning none; a date left out (None) is the one that follows from saying so today."""
     b = books.find(ref, root)
     today = today or date.today().isoformat()
     changes = {"status": status}
@@ -187,6 +187,8 @@ def mark(ref, status, today=None, root=None):
     if status != "planned" and (b["started"] > today
                                 or (not b["started"] and (b["kind"] == "book" or status == "reading"))):
         changes["started"] = today
+    changes.update({k: v for k, v in (("started", started), ("finished", finished))
+                    if v is not None})
     return update(b["ref"], root=root, **changes)
 
 

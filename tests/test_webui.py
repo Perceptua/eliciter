@@ -2,7 +2,7 @@
 
 This exists because of a specific bug. Removing the sweep route from `webui.py` took the
 neighbouring `sources_payload` and `source_detail` with it — the handler still referenced
-them, so `/api/sources` raised `NameError` and the Sources tab was dead. Nothing caught it:
+them, so `/api/sources` raised `NameError` and the catalogue tab was dead. Nothing caught it:
 the module imported fine, the page loaded fine, and the only broken thing was a route
 nobody re-tested after the edit.
 
@@ -208,19 +208,15 @@ class TestRoutes(unittest.TestCase):
                                            headers={"X-Eliciter": ""})[0], 403)
 
     def test_reading_list(self):
-        """Add a search result, move it along, open it; against a temp list."""
+        """Move an entry along and open it, against a temp list."""
         import tempfile
         from unittest import mock
+        from eliciterlib import bookstore
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.dict(os.environ, {"ELICITER_BOOKS_DIR": d}):
-            paper = {"id": "2609.19448v1", "title": "On goals", "authors": ["A. B."],
-                     "abstract": "We study goals."}
-            code, body = self.post("/api/add", {"paper": paper})
-            self.assertEqual(code, 200, body[:300])
-            ref = json.loads(body)["added"]
-            self.assertEqual(self.post("/api/add", {"paper": paper})[0], 400)   # already there
-            self.assertEqual(self.post("/api/add", {"paper": {**paper, "id": "http://x/y"}})[0], 400)
-
+            ref, _ = bookstore.add("On goals", "A. B.", "planned", kind="paper",
+                                   access="https://arxiv.org/abs/2609.19448",
+                                   summary="We study goals.", holds="abstract")
             [b] = json.loads(self.get("/api/state")[1])["reading"]
             self.assertEqual((b["status"], b["kind"], b["access"]),
                              ("planned", "paper", "https://arxiv.org/abs/2609.19448"))
@@ -228,6 +224,12 @@ class TestRoutes(unittest.TestCase):
             code, body = self.post("/api/reading", {"ref": ref, "status": "finished"})
             self.assertEqual(code, 200, body[:300])
             self.assertTrue(json.loads(body)["reading"][0]["finished"])
+            code, body = self.post("/api/reading", {"ref": ref, "status": "finished",
+                                                    "started": "2026-12-25", "finished": "2026-12-30"})
+            [b] = json.loads(body)["reading"]
+            self.assertEqual((b["started"], b["finished"]), ("2026-12-25", "2026-12-30"))
+            self.assertEqual(self.post("/api/reading", {"ref": ref, "status": "finished",
+                                                        "started": "nope"})[0], 400)
             self.assertEqual(self.post("/api/reading", {"ref": ref, "status": "skimmed"})[0], 400)
             self.assertEqual(self.post("/api/reading", {"ref": "nope", "status": "reading"})[0], 404)
 
@@ -255,7 +257,7 @@ class TestRoutes(unittest.TestCase):
     def test_removed_routes_are_gone(self):
         """Elicit and sweep were removed on purpose — judgement is a session's, not a
         button's. If either comes back it should be a deliberate change, not a leftover."""
-        for path in ("/api/elicit", "/api/sweep", "/api/status"):
+        for path in ("/api/elicit", "/api/sweep", "/api/status", "/api/add"):
             self.assertEqual(self.post(path)[0], 404, path)
 
     # -- the guards still guard ----------------------------------------------
