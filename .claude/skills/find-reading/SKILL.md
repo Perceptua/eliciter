@@ -48,14 +48,27 @@ Tested 2027-01-01.
 
 | where | reading it from a session |
 |---|---|
-| arxiv | `https://arxiv.org/html/<id>` is the full text; older papers have only the PDF |
+| arxiv | `https://arxiv.org/html/<id>` is the full text; older papers have only the PDF (`https://arxiv.org/pdf/<id>`) |
 | plato.stanford.edu, iep.utm.edu | opens in full; the bibliographies are the best map of a debate |
 | archive.org | older books; the "full text" link opens as plain text |
-| university repositories, open journals | usually a PDF |
+| university repositories, open journals | usually a PDF; see below |
 | philarchive.org | search finds its papers, but it refuses automated reading |
 
-**PDFs** can be read only if `pdftotext` is installed (`poppler-utils`); check with
-`command -v pdftotext`, and look for an HTML version first.
+**PDFs** open too. Take an HTML version if there is one; otherwise download the file to your
+scratchpad, never into the repo, and extract its text:
+
+```bash
+curl -sL -m 60 -o paper.pdf "<url>" && file paper.pdf   # a refusal often arrives as HTML
+pdfinfo paper.pdf | grep Pages
+pdftotext paper.pdf paper.txt                           # -f 3 -l 5 for pages 3 to 5
+```
+
+- **Almost no text means a scan.** Open the pages as images instead: the Read tool takes a
+  PDF with `pages`.
+- **Before quoting, look at the page itself** the same way. Extraction runs headers, page
+  numbers and footnotes into sentences, drops hyphens at line ends, and garbles formulas.
+- If `pdftotext` is missing, the package is `poppler-utils`; tell the user, and say which
+  works you could not read.
 
 **If you could not read one, say so.** You may still recommend it on its abstract when it is
 clearly strong: "I couldn't open this one from here". Ask them to confirm that it opens

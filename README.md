@@ -517,8 +517,8 @@ categories and the interest and exclude lists are not settings at all; they live
   it was dropped. Results arrive newest-first, so a 300
   cap samples the most recent day or two rather than the week. Raise
   `ELICITER_ARXIV_MAX_RESULTS`; it costs one request and 3s of politeness delay per 100.
-- **PDFs need `pdftotext`.** Without it (`apt-get install poppler-utils`) a session can read
-  HTML pages but not PDFs, and says so about anything it could not read. PhilArchive refuses
+- **PDFs need `poppler-utils`** (`sudo apt-get install poppler-utils`), a system package, not a
+  Python one. Without it a session can read HTML pages but not PDFs. PhilArchive refuses
   automated reading altogether.
 
 ---
