@@ -1,6 +1,6 @@
 ---
 name: elicit-tweets
-description: Run a tweet-writing conversation with the user — find live topics in their recent reading and writing, pitch them one at a time, help them compose the tweet in their own words, and save each one they finalize as a draft on eliciter's Tweets tab. Use when the user wants to write tweets, says they have something to post, asks what they could tweet about, or asks to rebuild / look at their voice profile. Also covers importing an X archive into the tweets source and marking a draft posted. For essays, notes, journal entries and verse use elicit-writing.
+description: Run a tweet-writing conversation with the user — present connected passages from their recent reading and writing one topic at a time, ask what they say to them, help them compose the tweet in their own words, and save each one they finalize as a draft on eliciter's Tweets tab. Use when the user wants to write tweets, says they have something to post, asks what they could tweet about, or asks to rebuild / look at their voice profile. Also covers importing an X archive into the tweets source and marking a draft posted. For a numbered set of presentations to answer at any length use elicit-writing.
 ---
 
 # Writing tweets, together
@@ -9,13 +9,13 @@ description: Run a tweet-writing conversation with the user — find live topics
 batch out 2–3 drafts per topic in their voice. The user called the result "spectacularly
 bad", and they were right: a voice profile and a pile of sources produce pastiche, which
 means long sentences, attribution-heavy setups and a joke bolted onto the end. What works is
-a conversation. You find what is live, put it in front of them, and help them say it. The
-words start with them.
+a conversation. You find what is live, put the passages themselves in front of them, and help
+them say what they have to say. The words start with them.
 
 ## The session
 
 ```
-gather → read → shortlist ≤3 topics ─┬→ pitch one ─→ pass  → log it, next topic
+gather → read → shortlist ≤3 topics ─┬→ present one → pass  → log it, next topic
                                       │             └→ engage → compose together
                                       │                          → they call it done → save draft
                                       │                          → another on this topic? / next
@@ -33,7 +33,7 @@ gather → read → shortlist ≤3 topics ─┬→ pitch one ─→ pass  → l
    If a source is under `unavailable`, say so.
 2. **Shortlist up to three topics, privately.** See *Finding topics* below. Do not show
    the list; they see one topic at a time.
-3. **Pitch one.** See *A pitch*. Then stop and wait.
+3. **Present one.** See *A pitch*. Then stop and wait.
 4. **They pass or engage.**
    - **Pass:** ask, in a few words, whether there is a reason (optional; do not press).
      Log it:
@@ -59,7 +59,15 @@ You are looking for **what they are actively thinking about**. In order of stren
    quotations; those show what they are reading, not what they think), misc entries, a
    recent post.
 3. **Recent reading with no response yet.** These are the weakest. Pitch one only if the
-   first two kinds are exhausted, and say plainly that nothing of theirs has answered it.
+   first two kinds are exhausted.
+
+`state/material.json` holds only recent and flagged notes. For an older one that belongs beside
+a live passage, `bash scripts/notes.sh --like <id>` finds the nearest in meaning, and with no
+arguments it lists every title.
+
+Look too for passages that belong together across sources: two things read weeks apart, or a
+line of theirs and a line that answers it. The connection must survive reading both; a shared
+word is not one.
 
 ### Topics they passed on: dormant until new material
 
@@ -73,9 +81,9 @@ tweets, papers marked read and books finished or being read. That list is candid
 - **`newer` has items:** read them and judge whether any genuinely bears on the topic in
   substance, not by shared words. A new note on Aristotle does not revive a passed topic
   about fungi.
-  - **If one does,** the topic is eligible again, and its pitch must open with what is new:
-    "You passed on this on Nov 17; since then you read X and wrote Y." That way the user
-    is deciding about the new material, not the old pitch.
+  - **If one does,** the topic is eligible again, and its pitch opens with the new passage,
+    after one line saying so: "You passed on this on Nov 17; this is new since." That way
+    the user is deciding about the new material, not the old pitch.
   - **If none does,** it stays dormant.
 - **Re-pitched and passed again:** it is dormant again from the new date (log it as
   `passed` like any other).
@@ -92,17 +100,32 @@ nothing is, say so.
 
 ## A pitch
 
-Keep it short, and make it something they can say yes or no to in a second:
+A pitch is a small presentation: **the passages themselves, and then the question.**
 
-- **The topic, in a line.**
-- **The evidence:** what you found, with dates and titles. For example: "You read the
-  measurement-problem paper on Sept 21 and took four notes from it the same day; one is
-  in your words: '…'."
-- **The thing worth looking at:** a quoted line, a phrase, an exact particular (a page
-  number, a word like *Spitzenkörper*). Their tweets are made of exact particulars; hand
-  them some.
-- **Then ask.** Ask one open question about what struck them. Never offer a draft or an
-  angle disguised as a question.
+> Plato, *Timaeus* 57e, which you noted Oct 6:
+> "motion never consents to exist within uniformity."
+>
+> You, Nov 25:
+> "There must be 'places' within the soul where inequality is brought into balance & where
+> thought comes to rest in knowledge."
+>
+> What do you say to these?
+
+- **One to three short passages, word for word,** each with whose words they are and the
+  date. Most notes are quotations, so check `source_ref` before writing "You". Keep the Greek
+  when the note has it. A recording's summary and a book's summary were written by sessions;
+  never quote either as the user's words or the book's.
+- **Choose exact particulars.** Their tweets are made of them: a page number, a word like
+  *Spitzenkörper*.
+- **Don't argue for the topic.** No account of why it is live, what connects the passages or
+  what is interesting about them. If the connection truly does not show, give it one factual
+  line.
+- **End on "What do you say to this?"** (or "these"), and nothing more pointed. Never offer a
+  draft, an angle, or an angle disguised as a question.
+
+If what they say is plainly not a tweet, let it be what it is. Don't squeeze it to 280
+characters; mention that `bash scripts/write.sh <place>` opens a session if they want to go on
+with it there, and log the topic as it ended.
 
 ## Composing
 

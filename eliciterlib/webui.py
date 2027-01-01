@@ -34,7 +34,7 @@ prompts" over `/api/elicit`, and "Sweep arxiv" over `/api/sweep` — from when p
 paper relevance were both settled by term overlap. Both judgements are a Claude session's
 now (`state/material.json` → `state/prompts.json`; `state/candidates.json` →
 `state/picks.json`), and a browser cannot start a session, which is the same boundary
-"Write this →" has always had.
+"Respond →" has always had.
 
 What is left is everything that is genuinely a fact or a decision *you* make: the queue and
 its statuses, the prompts and their material, the tweet drafts and which you posted,
@@ -52,7 +52,8 @@ seventeen poems and three transcripts off disk three times a minute.
 
 Session spawning is the one thing the browser genuinely cannot do: `claude` is an
 interactive terminal program and there is no terminal here. So `/api/brief` returns the
-exact command plus the full brief, and the page gives you both to copy. That is the honest
+exact command for each place you might respond in, plus the full brief, and the page
+gives you both to copy. That is the honest
 boundary rather than a launch button that half-works — and it is now the boundary for
 generating prompts as well as for writing them.
 """
@@ -356,7 +357,7 @@ def _safe_db():
 
 
 def brief_for(n):
-    """The session brief for prompt `n`, plus the command that opens it.
+    """The session brief for prompt `n`, plus the command that opens it in each place.
 
     Imported from the script that owns it so there is exactly one wording of the brief;
     duplicating it here is how the two would drift.
@@ -368,9 +369,12 @@ def brief_for(n):
     spec.loader.exec_module(mod)
     for p in mod.load_prompts():
         if p["n"] == n:
-            return {"n": n, "project": p["project"], "brief": mod.seed_text(p),
-                    "command": f"bash scripts/write.sh {n}",
-                    "cwd": mod.PROJECT_DIRS[p["project"]]()}
+            # `write.sh` lives here and changes directory itself, so the command starts in
+            # this repo whichever place you respond in.
+            root = os.path.dirname(HERE)
+            return {"n": n, "title": p["title"], "brief": mod.seed_text(p),
+                    "commands": {place: f"cd {root} && bash scripts/write.sh {n} {place}"
+                                 for place in mod.PLACES}}
     raise KeyError(f"no prompt {n}")
 
 

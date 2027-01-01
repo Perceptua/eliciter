@@ -70,5 +70,5 @@ clear them.
 
 `scripts/gather.sh` puts every book, summary included, into `state/material.json` under
 `books`, and `books` is a source a prompt may cite (`{"source": "books", "ref":
-"<filename>"}`). A finished book is like a read paper: what a prompt can ask for is the
-claim the user took from it. A book they are still reading is context, not yet material.
+"<filename>"}`). The summary is for orientation and is never itself presented to the user: a
+prompt shows passages, from the book or from the notes they took from it.

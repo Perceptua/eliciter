@@ -126,29 +126,24 @@ class TestRoutes(unittest.TestCase):
             self.assertTrue(json.loads(body).get("body"), f"{source} returned no text")
 
     def test_prompt_decision_round_trip(self):
-        """Mark a prompt, see it in /api/state, then put it back exactly as it was.
-
-        This is the one test here that writes, and it writes to the run the user is
-        actually looking at — so it restores the prompt's original status in a finally,
-        including the case where it was already decided.
-        """
-        prompts = json.loads(self.get("/api/state")[1])["prompts"]
-        if not prompts:
-            self.skipTest("no standing run to decide about")
-        p = prompts[0]
-        before = p.get("status") or "open"
-        try:
-            code, body = self.post("/api/prompt",
-                                   {"n": p["n"], "status": "rejected", "title": p["title"]})
-            self.assertEqual(code, 200, body[:300])
-            back = next(x for x in json.loads(body)["prompts"] if x["n"] == p["n"])
-            self.assertEqual(back["status"], "rejected")
-            self.assertTrue(back.get("decided_at"))
-        finally:
-            self.post("/api/prompt", {"n": p["n"], "status": before, "title": p["title"]})
-        after = json.loads(self.get("/api/state")[1])["prompts"]
-        self.assertEqual((next(x for x in after if x["n"] == p["n"]).get("status")
-                          or "open"), before)
+        """Mark a prompt, see it in /api/state, put it back. Against a temp run: this used
+        to write to the standing one, and restoring a decision restamped its date."""
+        import tempfile
+        from unittest import mock
+        from eliciterlib import render
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "prompts.json"), "w", encoding="utf-8") as fh:
+                json.dump({"prompts": render.validate([{"title": "A", "passages": [
+                    {"source": "misc", "ref": "a.md", "from": "You", "text": "x"}]}])}, fh)
+            with mock.patch.object(config, "out_dir", lambda *_: d):
+                for status in ("rejected", "open"):
+                    code, body = self.post("/api/prompt",
+                                           {"n": 1, "status": status, "title": "A"})
+                    self.assertEqual(code, 200, body[:300])
+                    [p] = json.loads(self.get("/api/state")[1])["prompts"]
+                    self.assertEqual(p["status"], status)
+                    self.assertEqual(bool(p.get("decided_at")), status == "rejected")
+                    self.assertEqual(p["passages"][0]["text"], "x")
 
     def test_stale_decision_is_refused(self):
         """A title that does not match means the run changed under the page: 409, no write."""

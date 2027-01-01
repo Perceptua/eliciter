@@ -88,7 +88,7 @@ indexia is not eliciter writing a note. `material.gather()` still only ever read
 through `readonly.misc_dir()`.
 
 If a user asks eliciter to save a note for them, the answer is to run
-`bash scripts/write.sh <n>` and do it in indexia — not to add a write path here.
+`bash scripts/write.sh <n> indexia` and do it there — not to add a write path here.
 
 ## tweets/: one writer, by design
 

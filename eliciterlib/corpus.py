@@ -15,6 +15,7 @@ and the handle it holds has no method that writes — see `eliciterlib/readonly.
 themselves are reads (`Corpus` and every `moveN_candidates` only call `db.query`), which is
 why passing them a gated handle works at all.
 """
+import math
 import re
 
 import notelib
@@ -68,11 +69,12 @@ NOTE_ID_RE = re.compile(r"\b\d{8}T\d{9}Z\b")
 
 
 def bodies(db, ids):
-    """→ {id: "title\n\nbody"} for the given note ids, in one query.
+    """→ {id: {id, title, body, created_at, source_ref}} for the given ids, in one query.
 
     The moves return *labels* — a title, sometimes a snippet — because that is all a
     provocation digest needs to print. A session reading `state/material.json` needs the
-    actual prose, or it is judging four notes by their titles. This is
+    actual prose, or it is judging four notes by their titles — and it needs each note's own
+    id, date and attribution, or it cannot quote one back and say whose it is. This is
     the one extra read that buys that, and it is a read: `db` is the gated handle and the
     statement is a SELECT, so it goes through `readonly.assert_read_only` like every other.
     """
@@ -84,9 +86,60 @@ def bodies(db, ids):
     # params positionally and the moves themselves build IN-lists the same way.
     listed = ", ".join(f"'{i}'" for i in ids)
     rows = notelib.rows(db.query(
-        f"SELECT id, title, body FROM Note WHERE id IN [{listed}]"))
-    return {r.get("id"): f"{r.get('title') or ''}\n\n{r.get('body') or ''}".strip()
+        "SELECT id, title, body, created_at, source_ref FROM Note "
+        f"WHERE id IN [{listed}]"))
+    return {r.get("id"): {"id": r.get("id"), "title": r.get("title") or "(untitled)",
+                          "body": r.get("body") or "",
+                          "created_at": r.get("created_at") or "",
+                          "source_ref": r.get("source_ref") or ""}
             for r in rows}
+
+
+# ---- finding older notes ------------------------------------------------------
+#
+# The snapshot holds the recent notes and the ones a move flagged. A presentation is often
+# made by an older one, so a session can search the rest.
+#
+# indexia's own semantic search goes through its ANN index, which rebuilds itself before the
+# first query after a note is added: minutes, on this machine. The corpus is small enough to
+# compare against every stored vector instead, which takes about a second and is exact.
+
+def titles(db):
+    """Every active note, newest first, without its body."""
+    return notelib.rows(db.query("SELECT id, title, created_at, source_ref FROM Note "
+                                 "WHERE status = 'active' ORDER BY id DESC LIMIT -1"))
+
+
+def containing(db, text=None, source=None, limit=10):
+    """Active notes with `text` in title or body, and/or `source` in their attribution."""
+    hits = notelib.lexical_search(db, text=text, source=source, limit=None)
+    return [h for h in hits if h.get("status") == "active"][:limit]
+
+
+def _cosine(a, b):
+    size = math.hypot(*a) * math.hypot(*b)
+    return sum(x * y for x, y in zip(a, b)) / size if size else 0.0
+
+
+def nearest(db, vectors=(), like=(), limit=10):
+    """Active notes nearest in meaning to the given vectors and/or notes, best first.
+
+    With several seeds a note is scored by its *mean* similarity, so what surfaces belongs
+    with all of them rather than strongly with one. The seeds themselves are left out.
+    """
+    rows = notelib.rows(db.query("SELECT id, title, body, created_at, source_ref, embedding "
+                                 "FROM Note WHERE status = 'active' LIMIT -1"))
+    have = {r["id"]: r for r in rows if r.get("embedding")}
+    missing = [i for i in like if i not in have]
+    if missing:
+        raise KeyError(f"no such active note, or not embedded yet: {', '.join(missing)}")
+    seeds = [*vectors, *(have[i]["embedding"] for i in like)]
+    if not seeds:
+        return []
+    out = [{**{k: r.get(k) for k in ("id", "title", "body", "created_at", "source_ref")},
+            "score": sum(_cosine(s, r["embedding"]) for s in seeds) / len(seeds)}
+           for i, r in have.items() if i not in like]
+    return sorted(out, key=lambda r: -r["score"])[:limit]
 
 
 def note(db, note_id):
@@ -105,7 +158,7 @@ def note(db, note_id):
 
 
 def _attach_text(db, out):
-    """Give every signal the full prose of the notes it is about, as `meta["text"]`.
+    """Give every signal the notes it is about, in full, as `meta["notes"]`.
 
     Done once for the whole batch rather than inside each move: the moves stay as thin as
     they are, and four moves that each mention the same note cost one query between them
@@ -120,11 +173,11 @@ def _attach_text(db, out):
     every = sorted({i for ids in wanted.values() for i in ids})
     if not every:
         return out
-    text = bodies(db, every)
+    found = bodies(db, every)
     for s in out:
-        got = [text[i] for i in sorted(wanted.get(id(s), ())) if i in text]
+        got = [found[i] for i in sorted(wanted.get(id(s), ())) if i in found]
         if got:
-            s.meta["text"] = "\n\n".join(got)
+            s.meta["notes"] = got
     return out
 
 

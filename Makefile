@@ -1,4 +1,4 @@
-# eliciter — read what you've been reading, ask you to write.
+# eliciter — show you again what you've been reading and writing, and ask what you say.
 # Thin targets over scripts/; the scripts are the interface, this is the shortcut.
 
 .DEFAULT_GOAL := help
@@ -55,7 +55,7 @@ books:             ## your reading list outside arxiv, newest read first
 import-tweets:     ## import an X archive into tweets/ (newest in tweets/archives/, or ARCHIVE=path)
 	@bash scripts/import-tweets.sh $(if $(ARCHIVE),"$(ARCHIVE)")
 
-write:             ## list prompts on offer (then: scripts/write.sh <n>)
+write:             ## list prompts on offer (then: scripts/write.sh <n> <place>)
 	@bash scripts/write.sh
 
 clean:             ## remove generated prompts (keeps the queue)

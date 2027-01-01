@@ -13,7 +13,7 @@ was a reader.
 So the split moved. **Gathering is a script; judging is a session.** This module does the
 half a script is actually good at: reach into six corpora through the read-only gate,
 pull out the whole of what is there, and write it down. What any of it *means* — what
-recurs, what is worth writing, in what register — is decided by the `elicit-writing` skill
+recurs, what belongs beside what, which passages to show — is decided by the `elicit-writing` skill
 in a Claude session that has read the material. Nothing here scores, ranks by theme, or
 proposes an ask.
 
@@ -63,17 +63,17 @@ def path():
 
 
 def _prompt_history(limit=3):
-    """The asks of the last few runs, so a session does not re-ask them.
+    """What the standing run presented, so a session does not present it again unchanged.
 
     Read from `state/prompts.json` plus the dated markdown filenames beside it. This is the
     one piece of context the old pipeline had no way to use: it built each run from the
     sources alone, so a note that stayed orphaned got the same prompt every week until you
     wrote something. A reader can simply not do that.
 
-    Each ask carries its `status`, which is the difference between the three things an
+    Each one carries its `status`, which is the difference between the three things an
     unwritten prompt can mean. **open** is a standing offer nobody has decided about, and
     reissuing it when new material bears on it is exactly right. **written** is done — the
-    writing exists, and asking for it again would be asking twice. **rejected** is a
+    response exists, and presenting the same passages again would be asking twice. **rejected** is a
     judgement you already made: not this, not from this material. Without the status all
     three look identical from here, which is how the same unwanted ask comes back run after
     run.
@@ -85,11 +85,17 @@ def _prompt_history(limit=3):
             with open(state, encoding="utf-8") as fh:
                 data = json.load(fh)
             for p in data.get("prompts", []):
-                out.append({"generated_at": data.get("generated_at", ""),
-                            "ask": p.get("ask", ""), "title": p.get("title", ""),
-                            "status": run.status_of(p),
-                            "decided_at": p.get("decided_at", ""),
-                            "source": p.get("source", ""), "ref": p.get("ref", "")})
+                row = {"generated_at": data.get("generated_at", ""),
+                       "title": p.get("title", ""), "because": p.get("because", ""),
+                       "status": run.status_of(p), "decided_at": p.get("decided_at", ""),
+                       # The opening of each passage is enough to recognise it by; the
+                       # whole of it is in the source, which is also in this snapshot.
+                       "passages": [{"source": x.get("source"), "ref": x.get("ref"),
+                                     "opening": (x.get("text") or "")[:160]}
+                                    for x in p.get("passages") or p.get("sources") or []]}
+                if p.get("ask"):          # a run from before prompts were presentations
+                    row["ask"] = p["ask"]
+                out.append(row)
         except (OSError, ValueError):
             pass
     return out[:limit * 8]
@@ -209,20 +215,25 @@ def _tweet_rows(every):
 def _signal_dicts(signals):
     """Signals → plain dicts, keeping the full text each source handed over.
 
-    `meta["text"]` is the whole material (the note bodies behind a move, the full poem, the
-    whole session summary); `detail` is the excerpt a prompt used to quote. Both go in — the
+    `meta["notes"]` is the notes behind a move, and `meta["text"]` the whole of anything else
+    (the full poem, the whole session summary); `detail` is the excerpt a prompt used to quote. Both go in — the
     excerpt is what the source thought was the salient part, which is worth knowing even
     when you have the whole thing.
     """
     out = []
     for s in signals:
         meta = s.meta or {}
-        out.append({
-            "source": s.source, "kind": s.kind, "title": s.title,
-            "ref": s.ref, "excerpt": s.detail,
-            "text": meta.get("text") or "",
-            "score": round(float(s.score or 0.0), 3),
-        })
+        row = {"source": s.source, "kind": s.kind, "title": s.title,
+               "ref": s.ref, "excerpt": s.detail,
+               "score": round(float(s.score or 0.0), 3)}
+        # A move is about several notes at once. They go in one by one, each with its id,
+        # date and attribution, because a session quotes them back and has to say whose
+        # words they are; one joined block of prose could not be cited.
+        if meta.get("notes"):
+            row["notes"] = meta["notes"]
+        else:
+            row["text"] = meta.get("text") or ""
+        out.append(row)
     return out
 
 
@@ -366,8 +377,8 @@ def gather(log=print, want_papers=True, want_graph=True, want_posts=True, want_m
                          for p in sorted(q.by_status("read"),
                                          key=lambda p: p.get("changed_at") or "",
                                          reverse=True)],
-                # Unread papers are not prompt material — a prompt asks for the claim you
-                # took from something, which does not exist until you have read it. They
+                # Unread papers are not prompt material — a prompt shows you again what you
+                # have read, and you have not read these. They
                 # are here as context: what you are about to read says something about what
                 # you are currently thinking about.
                 "waiting": [{"ref": p.get("id"), "title": p.get("title", ""),

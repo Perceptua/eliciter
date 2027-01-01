@@ -11,8 +11,8 @@ perceptua posts, the misc folder, your tweets (and the voice profile's state), t
 session summaries, your reading list (books/) and the reading queue — all through the read-only gate in
 `eliciterlib/readonly.py` — and writes the whole of what it found to `state/material.json`.
 
-It does **not** decide what any of it means. Nothing here scores a theme, picks a register
-or writes an ask; that is the `elicit-writing` skill's job, in a session that has actually
+It does **not** decide what any of it means. Nothing here scores a theme or
+chooses a passage; that is the `elicit-writing` skill's job, in a session that has actually
 read the material.
 
 **Normally you do not run this by hand.** Gathering and judging are one move: ask a session

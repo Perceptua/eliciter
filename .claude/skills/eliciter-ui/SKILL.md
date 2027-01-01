@@ -70,15 +70,14 @@ not predictable by the wrapper.
 
 **Outputs** — the tabs where something new can come out (a prompt, a tweet, a queued paper):
 
-- **Prompts** — every elicitation with its source, register, length and target project.
-  The material is shown in place as prose (clipped, with "show the rest"), not hidden behind
-  a disclosure triangle. "Write this →" opens the brief; "Open the source" opens the whole
-  post, transcript, note or abstract in the reader. **✓ Written / ✗ Not this one** record
+- **Prompts** — each one sets passages from the user's reading and writing side by side, in full,
+  and asks what they say to them. "read it whole" opens a passage's source in the reader;
+  "Respond →" opens the brief. No form or destination is shown, because none is assigned. **✓ Written / ✗ Not this one** record
   what you did with the offer; a decided prompt stays in the list, greyed and marked, with
   "↺ Back on offer" to undo, and "hide decided" quiets them once several pile up. Opening
   the brief marks nothing — starting is not finishing. The same marks are available from
   the terminal (`prompts.sh written 3` / `reject 3` / `reopen 3`), and they are what tells
-  the *next* run which asks were turned down rather than merely not got to yet.
+  the *next* run which were turned down rather than merely not got to yet.
 - **Tweets** — tweets the user finalized in a tweet-writing conversation (the
   `elicit-tweets` skill), newest first. Nothing on this tab is machine-written: a draft
   exists only because the user said "done" in a chat. Each shows the text, a live `n/280`
@@ -110,7 +109,7 @@ The header runs the two deterministic operations: **Sweep arxiv** and a search b
 
 **There is no "Elicit prompts" button, deliberately.** Prompts are written by a Claude
 session that has read `state/material.json` (the `elicit-writing` skill) — a browser cannot
-start one, the same reason "Write this →" hands over a command instead of launching. The
+start one, the same reason "Respond →" hands over a command instead of launching. The
 page shows prompts and opens their material; it does not make them. If the user wants new
 prompts, the answer is "ask me for them here" — the skill gathers and judges in one move —
 not a button. Nothing regenerates on a schedule either, so what the Prompts tab shows is
@@ -154,8 +153,8 @@ they rejected. Plain words are wrapped in `all:`; a query using an arxiv field p
 ## Session spawning is a copy, not a click
 
 The browser cannot hand over a terminal, and `claude` is an interactive terminal program.
-So "Write this →" shows the **full brief** and the exact command
-(`cd <project> && bash scripts/write.sh <n>`) with a copy button. The user pastes it into a
+So "Respond →" shows the **full brief** and the exact command for each place to respond in
+(`cd <eliciter> && bash scripts/write.sh <n> <place>`), each with a copy button. The user pastes it into a
 terminal. That is the honest boundary — do not add a launch button that half-works.
 
 ## Safety posture

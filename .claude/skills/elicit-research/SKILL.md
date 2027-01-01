@@ -1,6 +1,6 @@
 ---
 name: elicit-research
-description: Help formulate ideas and find research or citations for a prompt the user has picked from eliciter, before they draft it. Use when the user has chosen a numbered writing prompt and wants to think through the angle, dig into background, or find supporting sources — not yet ready to open a writing session. For seeing what prompts are on offer use the elicit-writing skill; for the actual drafting use write.sh.
+description: Help formulate ideas and find research or citations for a prompt the user has picked from eliciter, before they draft it. Use when the user has chosen a numbered writing prompt and wants to think it through, dig into background, or find supporting sources — not yet ready to open a writing session. For seeing what prompts are on offer use the elicit-writing skill; for the actual drafting use write.sh.
 ---
 
 # Researching before writing
@@ -11,27 +11,27 @@ board and some legwork before they sit down to write it.
 
 ## Get the prompt's material
 
-Don't re-resolve the prompt by hand. `scripts/write.py` already does that, and `--print`
-shows the brief without launching a session:
+Don't re-resolve the prompt by hand. `scripts/write.py` already does that, and with
+no place named it shows the brief without launching a session:
 
 ```bash
-bash scripts/write.sh <n> --print
+bash scripts/write.sh <n>
 ```
 
-This prints the ask, the form, the source and (for notes and papers) the material itself —
-the same brief a drafting session would open with. Start from this, not from
-`prompts/latest.md`, since it carries the full `detail` field the rendered list truncates.
+This prints the passages with their refs, the same brief a writing session would open with.
 
 ## Formulating ideas
 
 Talk it through like a sounding board, not a ghostwriter — same boundary `elicit-writing`
-holds at the drafting stage, just one step earlier. Ask what the user already thinks about
-the ask before offering an angle; the claim needs to be theirs by the time it reaches a
-drafting session. Useful moves: surface the tension in a "ratified contradiction" prompt,
-name candidate structures for an essay, ask what the note's title should have been if they'd
-already written it.
+holds, one step later. Ask what the user says to the passages before offering anything; the
+claim needs to be theirs. Useful moves: hand over more of the source around a passage, show
+where two passages strain against each other, bring a third that bears on what they just
+said. Don't propose a form or a structure; what they say will show what it wants to be.
 
 ## Finding citations
+
+Look in the user's own notes first: `bash scripts/notes.sh --like <id>` (nearest in meaning to
+a passage's note) or `--text <words>`.
 
 Use WebSearch / WebFetch — eliciter has no research tool of its own here.
 
@@ -51,7 +51,7 @@ This skill produces notes and links, not prose, and eliciter still can't write t
 perceptua (`read-only-sources`). When the user is ready to draft:
 
 ```bash
-bash scripts/write.sh <n>
+bash scripts/write.sh <n> <indexia|perceptua|misc>
 ```
 
 opens the actual session in the target project. `write.py`'s seed text is fixed — it won't

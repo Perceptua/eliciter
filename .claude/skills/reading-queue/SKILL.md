@@ -122,8 +122,8 @@ judgement, and a browser cannot start a session.
 ## When the user says they have read something
 
 Mark it. That is the whole feedback loop — a read paper frees a slot for the next sweep and
-*starts* being prompt material, so the next gather hands it to a session, which will ask for
-the claim they took from it. If they mention a paper by title rather than id, run
+*starts* being prompt material, so the next gather hands it to a session, which may show
+it to them again beside what else they have read and written. If they mention a paper by title rather than id, run
 `bash scripts/papers.sh list` and match it yourself rather than asking them for the id.
 
 If they say a paper was not interesting or not relevant, that is `reject`, not `read` —
