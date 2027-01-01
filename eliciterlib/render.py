@@ -1,61 +1,35 @@
 """The prompt file: validate what a session wrote, then render it to markdown.
 
-**The direction of this module reversed on 2026-08-30.** It used to take `Prompt` objects
-built by `prompts.py` and emit both the markdown and a JSON index beside it. There is no
-`prompts.py` any more — a session writes the prompts now, having read `state/material.json`
-— so `state/prompts.json` is the *input* here and the markdown is derived from it.
+A prompt is a **presentation**: passages from your reading and writing, quoted and set side
+by side, and then one fixed question. It does not tell you what to write, or in what form.
+So the session's output is almost entirely quotation, and that decides what is checked here.
 
-That ordering is deliberate and it is what keeps the numbers honest. The numbers are the
-interface: `scripts/write.sh 3` opens a session on prompt 3. When two artifacts are written
-independently they drift, and the first thing to drift is which prompt is 3. So there is one
-artifact a session produces — the JSON — and the markdown is a rendering of it, produced
-here, never by hand.
+A session writes `state/prompts.json`, having read `state/material.json`, and the markdown
+is derived from it. The numbers are the interface (`scripts/write.sh 3`), and two artifacts
+written independently drift, so there is one artifact and a rendering of it.
 
-`validate()` is the other half of that contract. A session is a good writer and an unreliable
-typist: it will produce a register that is not one of the closed set, or omit `project`, or number
-the prompts from zero. Everything derivable is derived here rather than trusted — `length`
-and `project` come from the register via `signals.py`, and `n` is assigned by position — so
-the only things a session actually has to get right are the ones only it can: the ask, the
-register, the material it points at, and why.
+`validate()` checks shape, and derives whatever is derivable: `n` from position, `sources`
+from the passages, the question from nothing at all (see `question`). It refuses the fields
+that used to assign writing (`ask`, `register`, `form`, …) rather than ignoring them, so a
+session working from an old habit is told, not quietly obeyed.
+
+`verify()` checks the quotations against the material. A presentation that misquotes you to
+yourself is worse than none, and a session is a good reader and an unreliable typist.
 
 House style is indexia's `recent/*.md`: a title, an italic provenance line saying what
 generated the file and when it is overwritten, then sections. A run that finds nothing says
 *why* — "quiet" and "broken" look identical in an empty file, and only one is your problem.
 """
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
+from . import books
 from .run import status_of
-from .signals import LEGACY_REGISTERS, LENGTH, PROJECT, PROMPT_STATUSES, REGISTERS, SOURCES
+from .signals import PROMPT_STATUSES, SOURCES, canonical
 
-# A staging filename is an indexia spec §4 id: a compact UTC timestamp to the millisecond.
-# Rendering one into a note prompt means committing the answer is `cat > staging/<that>.md`
-# with no detour through new-id.sh, which is worth keeping from the old pipeline.
-#
-# Ids are minted from one base instant plus the prompt's index, so every note prompt in a
-# run gets a *distinct* one. Minting each independently from `now()` does not: a whole
-# render happens inside a millisecond, so the first version handed every note prompt the
-# same filename, and indexia — which refuses a duplicate id rather than overwriting —
-# would have rejected the second thing you wrote.
-_RUN_BASE = datetime.now(timezone.utc)
-
-
-def _staging_commit(index):
-    dt = _RUN_BASE + timedelta(milliseconds=index)
-    sid = dt.strftime("%Y%m%dT%H%M%S") + f"{dt.microsecond // 1000:03d}Z"
-    return (f"indexia/staging/{sid}.md — header then `---` then the body:\n"
-            "   title: <your claim, as a sentence>")
-
-
-def _post_commit(title):
-    """A legacy post's file in misc/ — kept only so a standing run with a decided `post`
-    still renders the same line it always did. The register is retired (see signals.py).
-
-    A post's file in misc/: dated, and prefixed so it reads as yours-for-an-audience
-    beside the fragments and scans that share the folder. misc.py titles a file from its
-    name, so the slug is the title — a post read back as material is recognisable."""
-    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60].rstrip("-") or "post"
-    return f"misc/post-{_RUN_BASE.strftime('%Y-%m-%d')}-{slug}.md — the post itself, no front matter"
+# What a prompt used to carry when it assigned writing. Refused on sight: each one is a way
+# of telling you what to write, or in what shape, before you have said anything.
+RETIRED = ("ask", "register", "form", "length", "project", "commit", "material", "question")
 
 SOURCE_HEADINGS = {
     "across": "Across your sources — what keeps recurring",
@@ -64,8 +38,7 @@ SOURCE_HEADINGS = {
     "misc": "From your other writing — misc",
     "tweets": "From your tweets",
     "audua": "From your recordings — audua",
-    "books": "From your reading — books",
-    "arxiv": "From your reading — arxiv",
+    "reading": "From your reading",
 }
 
 
@@ -74,19 +47,12 @@ class InvalidPrompts(ValueError):
 
 
 def _clean_sources(raw):
-    """A prompt's `sources` list: [{source, ref, title}], deduped, provenance only.
-
-    Every prompt names the material it came from, and a prompt may legitimately name
-    several — that is what replaced the old `confluence` special case. A cross-source
-    prompt is now just a prompt with three entries here, so nothing downstream needs to
-    know the difference: `write.sh` lists them in the brief and the UI makes each one
-    openable, whether there is one or five.
-    """
+    """A `sources` list: [{source, ref, title, why}], deduped, provenance only."""
     out, seen = [], set()
     for item in raw or []:
         if not isinstance(item, dict):
             continue
-        src = str(item.get("source") or "").strip()
+        src = canonical(str(item.get("source") or "").strip())
         ref = str(item.get("ref") or "").strip()
         if not src or (src, ref) in seen:
             continue
@@ -98,8 +64,8 @@ def _clean_sources(raw):
 
 
 def sources_for(item, where):
-    """A prompt's or a tweet draft's `sources`, cleaned and checked. Shared by both runs so
-    "every item names real material from a known corpus" means the same thing in each."""
+    """A tweet draft's or topic's `sources`, cleaned and checked. (A prompt's are derived
+    from its passages instead.)"""
     sources = _clean_sources(item.get("sources"))
     if not sources:
         raise InvalidPrompts(
@@ -113,13 +79,40 @@ def sources_for(item, where):
     return sources
 
 
+def question(prompt):
+    """What a presentation ends on. Fixed here rather than written by the session: a
+    question composed for the passages is where a thesis, or an assignment, gets back in."""
+    return "What do you say to this?" if len(prompt["passages"]) == 1 \
+        else "What do you say to these?"
+
+
+def _passages(raw, where):
+    if not isinstance(raw, list) or not raw:
+        raise InvalidPrompts(f"{where}: at least one entry in `passages` — a prompt is the "
+                             "material shown again, so with no passage there is no prompt")
+    out = []
+    for j, x in enumerate(raw, 1):
+        at = f"{where}, passage {j}"
+        if not isinstance(x, dict):
+            raise InvalidPrompts(f"{at}: expected an object, got {type(x).__name__}")
+        row = {k: str(x.get(k) or "").strip() for k in ("source", "ref", "from", "date", "text")}
+        row["source"] = canonical(row["source"])
+        for k in ("source", "ref", "from", "text"):
+            if not row[k]:
+                raise InvalidPrompts(f"{at}: `{k}` is required")
+        if row["source"] not in SOURCES:
+            raise InvalidPrompts(f"{at}: unknown source {row['source']!r}; "
+                                 f"expected one of {', '.join(SOURCES)}")
+        out.append(row)
+    return out
+
+
 def validate(raw):
     """Session output → the canonical prompt list. Raises `InvalidPrompts` on anything
     it cannot fix by derivation.
 
-    Order is preserved exactly as written: the session decided what leads a run, having
-    read everything, and re-sorting it here on a rule would overrule the only judgement in
-    the pipeline that has actually read the material.
+    Order is preserved exactly as written, of prompts and of passages within one: both are
+    the session's judgement, made having read everything.
     """
     if not isinstance(raw, list):
         raise InvalidPrompts(f"expected a list of prompts, got {type(raw).__name__}")
@@ -129,57 +122,108 @@ def validate(raw):
         where = f"prompt {i}"
         if not isinstance(p, dict):
             raise InvalidPrompts(f"{where}: expected an object, got {type(p).__name__}")
+        stray = [k for k in RETIRED if p.get(k)]
+        if stray:
+            raise InvalidPrompts(
+                f"{where}: {', '.join(f'`{k}`' for k in stray)} — a prompt presents passages "
+                "and assigns nothing; drop it (see the elicit-writing skill)")
+        if not str(p.get("title") or "").strip():
+            raise InvalidPrompts(f"{where}: title is required")
+        passages = _passages(p.get("passages"), where)
 
-        register = str(p.get("register") or "").strip().lower()
+        # A decision you already made about this prompt survives a re-render: `render` on
+        # the standing run is an ordinary thing to do, and dropping the field would quietly
+        # un-reject a prompt every time. Written only when set (see `run.status_of`).
         status = str(p.get("status") or "").strip().lower()
-        legacy = LEGACY_REGISTERS.get(register)
-        if legacy and status not in ("written", "rejected"):
-            # A retired register survives only on a prompt you already decided about, so
-            # the standing run re-renders. A session writing a fresh one is refused.
-            raise InvalidPrompts(
-                f"{where}: `{register}` is retired — short writing for an audience belongs "
-                "on the Tweets tab (state/tweets.json, the elicit-tweets skill)")
-        if register not in REGISTERS and not legacy:
-            raise InvalidPrompts(
-                f"{where}: register {register!r} is not one of {', '.join(REGISTERS)}")
-
-        for field in ("ask", "title"):
-            if not str(p.get(field) or "").strip():
-                raise InvalidPrompts(f"{where}: {field} is required")
-
-        sources = sources_for(p, where)
-
-        # A decision you already made about this prompt survives a re-render. `render` is
-        # not only run when a session writes a new run — `prompts.sh render` on the
-        # standing one is a perfectly ordinary thing to do — and dropping the field here
-        # would quietly un-reject a prompt every time it was run.
-        #
-        # It is read leniently and written only when set, so the session writing a run
-        # never has to know this field exists (see `run.status_of`).
         decided = {} if status not in PROMPT_STATUSES or status == "open" else {
             "status": status, "decided_at": str(p.get("decided_at") or "").strip()}
 
         out.append({
             "n": i,                                  # assigned here, never trusted
-            "register": register,
-            "length": legacy["length"] if legacy else LENGTH[register],    # derived
-            "project": legacy["project"] if legacy else PROJECT[register],  # derived
-            "form": str(p.get("form") or register).strip(),
             "title": str(p["title"]).strip(),
-            "ask": str(p["ask"]).strip(),
             "because": str(p.get("because") or "").strip(),
-            # A session may say where a thing goes; when it does not, a note gets the
-            # staging path minted above, a legacy post its misc/ file, and everything else nothing. Derived rather
-            # than asked for, because a session cannot mint a *unique* id per prompt
-            # without being told this rule, and getting it wrong loses a draft.
-            "commit": (str(p.get("commit") or "").strip()
-                       or (_staging_commit(i) if register == "note" else "")
-                       or (_post_commit(str(p["title"]).strip()) if register == "post" else "")),
-            "sources": sources,
-            "material": str(p.get("material") or "").strip(),
+            "passages": passages,
+            "sources": _clean_sources([{**x, "title": x["from"]} for x in passages]),
             **decided,
         })
     return out
+
+
+# --- are the quotations quotations? --------------------------------------------
+
+def _squash(text):
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def _quotable(material):
+    """{(source, ref): text} — everything in the snapshot a passage may be quoted from.
+
+    The reading list is not here: `verify` handles it, since what an entry holds may be an
+    abstract, which can be quoted, or a session's summary, which is nobody's passage.
+    """
+    out = {}
+    notes = material.get("notes") or {}
+    every = list(notes.get("recent") or [])
+    for f in notes.get("flagged") or []:
+        every += f.get("notes") or []
+    for n in every:
+        out["indexia", n.get("id")] = f"{n.get('title') or ''} {n.get('body') or ''}"
+    for key, src in (("posts", "perceptua"), ("misc", "misc"), ("tweets", "tweets")):
+        for m in material.get(key) or []:
+            out[src, m.get("ref")] = m.get("text")
+    for s in material.get("sessions") or []:
+        out["audua", s.get("ref")] = s.get("text") or s.get("intro")
+    return {k: _squash(v) for k, v in out.items()}
+
+
+def _quotes(passage, full):
+    """Is `passage` in `full`, word for word? Line breaks may differ, and an omission may be
+    marked with `…` or `[…]`; the pieces around it must then appear in order."""
+    passage = _squash(passage)
+    if passage in full:
+        return True
+    at = 0
+    pieces = [x.strip() for x in re.split(r"\[(?:…|\.\.\.)\]|…", passage) if x.strip()]
+    for piece in pieces:
+        found = full.find(piece, at)
+        if found < 0:
+            return False
+        at = found + len(piece)
+    return bool(pieces)
+
+
+def verify(prompts, material):
+    """→ (problems, unchecked): passages that are not in the material, and passages it
+    cannot settle. Both are lists of sentences; an empty `problems` means every quotation
+    that could be checked is exact."""
+    have = _quotable(material)
+    listed = {}
+    for b in material.get("reading") or []:
+        listed[b.get("ref")] = b
+        if books.arxiv_id(b.get("access")):
+            listed[books.arxiv_id(b["access"])] = b
+    problems, unchecked = [], []
+    for p in prompts:
+        for j, x in enumerate(p["passages"], 1):
+            at = f"prompt {p['n']}, passage {j} ({x['source']} · {x['ref']})"
+            if x["source"] == "reading":
+                b = listed.get(x["ref"]) or listed.get(books.arxiv_id(x["ref"]) or None)
+                if b is None:
+                    problems.append(f"{at}: not on the reading list")
+                elif b.get("status") == "planned":
+                    problems.append(f"{at}: not read yet — a prompt shows again what has been")
+                elif _quotes(x["text"], _squash(b.get("text"))):
+                    if b.get("holds") != "abstract":
+                        problems.append(f"{at}: that is the summary a session wrote, "
+                                        "not the work itself")
+                else:
+                    unchecked.append(f"{at}: its full text is not in the material — check it "
+                                     "against the work itself")
+            elif (x["source"], x["ref"]) not in have:
+                problems.append(f"{at}: no such item in the material")
+            elif not _quotes(x["text"], have[x["source"], x["ref"]]):
+                problems.append(f"{at}: not word for word in the source")
+    return problems, unchecked
 
 
 def _section(prompt):
@@ -199,10 +243,11 @@ def render(prompts, stats=None):
     now = datetime.now(timezone.utc)
     L = [f"# Elicitations — {now.strftime('%Y-%m-%d')}", ""]
     L += ["_Written by a Claude session from `state/material.json`; rendered by "
-          "`scripts/prompts.sh render` and overwritten on each run. Every prompt names a "
-          "site and a shape and stops there — what it is about is yours. eliciter reads "
+          "`scripts/prompts.sh render` and overwritten on each run. Each one sets passages from "
+          "your reading and writing side by side and asks what you say to them; what you "
+          "answer, in what form, and how many times is yours. eliciter reads "
           "indexia, audua, perceptua, misc, and tweets through a read-only gate and writes to none "
-          "of them; `scripts/write.sh <n>` opens a session where the writing belongs._", ""]
+          "of them; `scripts/write.sh <n>` opens a session to respond in._", ""]
 
     if stats.get("gathered_at"):
         L += [f"_From material gathered {stats['gathered_at']}._", ""]
@@ -210,12 +255,10 @@ def render(prompts, stats=None):
     if not prompts:
         L += ["## Nothing to ask", "",
               stats.get("quiet") or
-              "No source produced anything worth asking about. That is a real answer — the "
-              "queue is clear, the corpus is settled, and nothing is owed.", ""]
+              "Nothing in the sources called to be seen again. That is a real answer.", ""]
         return "\n".join(L)
 
-    n_short = sum(1 for p in prompts if p["length"] == "short")
-    tally = [f"{n_short} short · {len(prompts) - n_short} long"]
+    tally = [f"{len(prompts)} presentation{'' if len(prompts) == 1 else 's'}"]
     # What you have done with the run, when you have done anything. Rendered from the same
     # field the UI writes, so a file re-rendered after a week of deciding says so — but a
     # fresh run stays a clean list rather than carrying three zeroes nobody asked for.
@@ -242,20 +285,16 @@ def render(prompts, stats=None):
         # whole entry: what you turned down is part of what a run asked, and deleting it
         # here would make the file disagree with `state/prompts.json`.
         mark = {"written": "  ✓ written", "rejected": "  ✗ rejected"}.get(st, "")
-        L += [f"### {p['n']}. {p['title']}{mark}", "", f"**{p['ask']}**", ""]
+        L += [f"### {p['n']}. {p['title']}{mark}", ""]
+        for x in p["passages"]:
+            when = f", {x['date']}" if x["date"] else ""
+            L += [_quote(x["text"]), "",
+                  f"— **{x['from']}**{when} ({x['source']} · `{x['ref']}`)", ""]
         if p["because"]:
-            L += [p["because"], ""]
-        for s in p["sources"]:
-            line = f"↳ **{s['title'] or s['ref']}** ({s['source']} · `{s['ref']}`)"
-            L += [line + (f" — {s['why']}" if s["why"] else ""), ""]
-        if p["material"]:
-            L += ["<details><summary>the material</summary>", "",
-                  _quote(p["material"]), "", "</details>", ""]
-        L += ["— " + " · ".join([f"`{p['form']}`", p["register"], p["length"]]), ""]
-        if p["commit"]:
-            L += [f"→ {p['commit']}", ""]
+            L += [f"_{p['because']}_", ""]
+        L += [f"**{question(p)}**", ""]
         if st == "open":
-            L += [f"→ `bash scripts/write.sh {p['n']}` to write it in {p['project']}", ""]
+            L += [f"→ `bash scripts/write.sh {p['n']} <indexia|perceptua|misc>` to respond", ""]
         else:
             when = (p.get("decided_at") or "")[:10]
             L += [f"— {st}{f' {when}' if when else ''} · "

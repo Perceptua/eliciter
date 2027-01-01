@@ -8,8 +8,8 @@ window, and hand it to `candidates.py`.
 **What is left here is transport, not judgement.** This module used to score every abstract
 against the interest profile and drop anything that matched no stated interest — a gate
 that, measured on one real week, decided 642 of 1160 papers were not worth showing anyone.
-Deciding which papers reach the reading queue is now a session's job over the candidate set
-(`eliciterlib/candidates.py`, and the `reading-queue` skill). `build_profile` stays, because
+Deciding which papers to recommend is now a session's job over the candidate set
+(`eliciterlib/candidates.py`, and the `find-reading` skill). `build_profile` stays, because
 ordering a long list by term overlap is still worth doing and still legible; it just no
 longer excludes anything.
 
@@ -22,7 +22,6 @@ API notes, learned the hard way:
     results arrive newest first, so paging stops at the first page that falls off the back
     of the window instead of walking the whole category.
 """
-import re
 import subprocess
 import time
 import urllib.error
@@ -200,35 +199,6 @@ def sweep(categories=None, lookback_days=None, max_results=None, delay=None, log
 
     log(f"[arxiv] {len(out)} paper(s) submitted since {cutoff.date()} across {len(categories)} category(ies)")
     return out
-
-
-FIELD_PREFIX = re.compile(r"^(all|ti|au|abs|co|jr|cat|rn|id):", re.IGNORECASE)
-
-
-def search(query, max_results=25, log=print):
-    """Free-text arxiv search — the deliberate counterpart to the scheduled sweep.
-
-    The sweep answers "what came out this week in my categories"; this answers "find me
-    that paper". No date window and no interest gate: you asked for it by name, so it is
-    not the profile's business whether it matches.
-
-    A query already using an arxiv field prefix (`ti:`, `au:`, `cat:` …) is passed through
-    untouched; anything else is wrapped in `all:` so plain words search every field.
-    """
-    query = (query or "").strip()
-    if not query:
-        return []
-    term = query if FIELD_PREFIX.match(query) else f'all:{query}'
-    params = urllib.parse.urlencode({
-        "search_query": term,
-        "sortBy": "relevance",
-        "sortOrder": "descending",
-        "start": 0,
-        "max_results": max(1, min(int(max_results), PAGE)),
-    })
-    papers = _parse(_get(f"{API}?{params}", log=log))
-    log(f"[arxiv] search {term!r} → {len(papers)} result(s)")
-    return papers
 
 
 def build_profile(db=None, log=print):

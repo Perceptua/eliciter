@@ -2,17 +2,17 @@
 """Read every source and write down what is there, for a session to turn into prompts.
 
   scripts/gather.sh                  # all sources    → state/material.json
-  scripts/gather.sh --no-papers      # skip the reading queue
+  scripts/gather.sh --no-reading     # skip the reading list
   scripts/gather.sh --stdout         # print the summary, write nothing
   scripts/gather.sh --quiet
 
 This is the deterministic half of eliciting. It reaches into the indexia graph, the
 perceptua posts, the misc folder, your tweets (and the voice profile's state), the audua
-session summaries, your reading list (books/) and the reading queue — all through the read-only gate in
+session summaries and your reading list (books/) — all through the read-only gate in
 `eliciterlib/readonly.py` — and writes the whole of what it found to `state/material.json`.
 
-It does **not** decide what any of it means. Nothing here scores a theme, picks a register
-or writes an ask; that is the `elicit-writing` skill's job, in a session that has actually
+It does **not** decide what any of it means. Nothing here scores a theme or
+chooses a passage; that is the `elicit-writing` skill's job, in a session that has actually
 read the material.
 
 **Normally you do not run this by hand.** Gathering and judging are one move: ask a session
@@ -42,23 +42,21 @@ from eliciterlib import material                                     # noqa: E40
 def main():
     p = argparse.ArgumentParser(prog="gather", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--no-papers", action="store_true", help="skip the reading queue")
     p.add_argument("--no-graph", action="store_true", help="skip indexia")
     p.add_argument("--no-audua", action="store_true", help="skip audua session summaries")
     p.add_argument("--no-posts", action="store_true", help="skip perceptua")
     p.add_argument("--no-misc", action="store_true", help="skip the misc folder")
     p.add_argument("--no-tweets", action="store_true", help="skip tweets and the voice profile")
-    p.add_argument("--no-books", action="store_true", help="skip the reading list (books/)")
+    p.add_argument("--no-reading", action="store_true", help="skip the reading list (books/)")
     p.add_argument("--stdout", action="store_true", help="print the summary, write nothing")
     p.add_argument("--quiet", action="store_true")
     a = p.parse_args()
 
     log = (lambda *_: None) if a.quiet else (lambda m: print(m, file=sys.stderr))
 
-    data = material.gather(log=log, want_papers=not a.no_papers,
-                           want_graph=not a.no_graph, want_posts=not a.no_posts,
+    data = material.gather(log=log, want_graph=not a.no_graph, want_posts=not a.no_posts,
                            want_misc=not a.no_misc, want_audua=not a.no_audua,
-                           want_tweets=not a.no_tweets, want_books=not a.no_books)
+                           want_tweets=not a.no_tweets, want_reading=not a.no_reading)
     counts = material.summarize(data)
 
     if a.stdout:

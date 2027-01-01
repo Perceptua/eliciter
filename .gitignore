@@ -10,8 +10,8 @@ prompts/*.md
 # copies left on disk are never committed.
 digest/
 
-# The reading queue is real state, not derived: it holds which papers you have read and
-# rejected, and a sweep cannot reconstruct it. Ignored here only because it is personal
+# state/ is real state, not derived: your decisions on prompts and tweets, the interest
+# profile, and the papers you turned down. Ignored here only because it is personal
 # rather than shared; back it up if you care about it.
 state/
 
@@ -24,7 +24,7 @@ misc/
 # committed.
 tweets/
 
-# Your reading list outside arxiv, one .md per book, written by scripts/books.sh. A record
+# Your reading list, one .md per entry, written by scripts/reading.sh. A record
 # of your reading — personal, so never committed.
 books/
 

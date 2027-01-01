@@ -33,10 +33,10 @@
   button:disabled { opacity:.5; cursor:progress; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   button.primary:hover:not(:disabled) { color:#fff; filter:brightness(1.1); }
-  input[type=search], #post-id, input.count { font:inherit; padding:.35rem .6rem; border:1px solid var(--line);
+  #post-id, input.count { font:inherit; padding:.35rem .6rem; border:1px solid var(--line);
                        border-radius:6px; background:var(--panel); color:var(--ink); min-width:15rem; }
   /* Two groups. Outputs are the tabs where something new can come out of eliciter — a
-     prompt, a tweet, a paper queued; inputs is the one tab for reviewing what it reads. */
+     prompt or a tweet; inputs are what it draws on, your reading and your writing. */
   nav { display:flex; flex-wrap:wrap; align-items:flex-end; gap:.3rem 1.4rem;
         border-bottom:1px solid var(--line); margin-bottom:1rem; }
   nav .group { display:flex; align-items:flex-end; gap:.15rem; }
@@ -83,25 +83,17 @@
   .cmd { background:var(--chip); padding:.5rem .7rem; margin:0 1rem 1rem; border-radius:6px;
          font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85rem;
          display:flex; justify-content:space-between; gap:.5rem; align-items:center; }
-  .status-line { color:var(--dim); font-size:.82rem; margin-left:auto; }
   details summary { cursor:pointer; color:var(--dim); font-size:.85rem; }
 
-  /* --- source material, shown in place -------------------------------------
-     The material behind a prompt used to be a <details> full of a <pre>, which
-     is where a poem goes to look like a stack trace. These three rules are the
-     difference between quoting a source and displaying it: a left rule that
-     says "this is not the tool talking", the source's own line breaks kept, and
-     a reading measure rather than the full width of the card. */
+  /* --- passages, shown in place ---------------------------------------------
+     A prompt is its passages, so they are set to be read: a left rule that says
+     "this is not the tool talking", the source's own line breaks kept, a reading
+     measure rather than the full width of the card, and never clipped. */
   .material { border-left:2px solid var(--line); padding:.15rem 0 .15rem .8rem;
-              margin:.5rem 0 .2rem; }
-  .material .body { white-space:pre-wrap; font-size:.87rem; line-height:1.6;
+              margin:.9rem 0; }
+  .material .body { white-space:pre-wrap; font-size:.95rem; line-height:1.6;
                     max-width:64ch; color:var(--ink); margin:0; }
-  .material .body.clip { max-height:9.5rem; overflow:hidden;
-                         -webkit-mask-image:linear-gradient(#000 65%,transparent);
-                         mask-image:linear-gradient(#000 65%,transparent); }
-  .material .where { color:var(--dim); font-size:.75rem; margin-top:.45rem;
-                     font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-                     word-break:break-all; }
+  .question { margin:.9rem 0 .2rem; font-weight:600; }
   .srcline { display:flex; gap:.4rem; align-items:baseline; flex-wrap:wrap;
              font-size:.82rem; color:var(--dim); margin:.3rem 0; }
   /* A link that opens material, not a page. Underline on hover only, so a card
@@ -117,7 +109,7 @@
   .members .ex { color:var(--dim); font-size:.82rem; display:block; margin-top:.1rem; }
   .src-tag { font-size:.72rem; text-transform:uppercase; letter-spacing:.06em;
              color:var(--dim); }
-  /* The Sources tab: one card per kind of input, collapsed until you open it. The whole
+  /* A section of the Writing or Reading tab, which opens and closes. The whole
      header is the button, so the target is the full width of the card. */
   .src { padding:0; }
   .src-head { display:flex; align-items:baseline; gap:.7rem; width:100%; text-align:left;
@@ -151,14 +143,11 @@
                      background:var(--bg); color:var(--ink); }
   .reader { white-space:pre-wrap; font-size:.88rem; line-height:1.62; padding:1rem;
             max-height:60vh; overflow:auto; max-width:72ch; }
-  /* A book row. A book is a fact about your reading, not an offer: title, author and the
-     dates, with the status as the one coloured thing. */
-  .row .dates { font-variant-numeric:tabular-nums; display:flex; gap:.45rem;
-                flex-wrap:wrap; align-items:center; }
-  .row .dates b { font-weight:500; margin-right:.2rem; }
-  .row .acts { display:flex; gap:.4rem; margin-top:.3rem; }
-  .row .acts button { font-size:.78rem; padding:.15rem .5rem; }
-  .chip.reading { color:var(--accent); } .chip.planned { color:var(--dim); }
+  .filter button { font-size:.83rem; padding:.25rem .7rem; }
+  .filter button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  input.date { display:block; margin-top:.25rem; font:inherit; padding:.35rem .6rem; color:var(--ink);
+               border:1px solid var(--line); border-radius:6px; background:var(--panel); }
+  .row .actions { margin:.35rem 0 .15rem; }
   .more { display:flex; flex-direction:column; align-items:center; gap:.4rem; margin:.8rem 0 .6rem; }
 </style>
 </head>
@@ -166,9 +155,6 @@
 <header>
   <div class="bar">
     <h1>eliciter</h1>
-    <input type="search" id="q" placeholder="search arxiv — words, or ti:/au:/cat:">
-    <button id="go">Search</button>
-    <span class="status-line" id="status"></span>
   </div>
 </header>
 <main>
@@ -177,12 +163,11 @@
       <span class="glabel">Outputs</span>
       <button data-tab="prompts" aria-selected="true">Prompts</button>
       <button data-tab="tweets" aria-selected="false">Tweets</button>
-      <button data-tab="papers" aria-selected="false">Queue</button>
-      <button data-tab="search" aria-selected="false">Search</button>
     </div>
     <div class="group inputs" role="group" aria-label="Inputs">
       <span class="glabel">Inputs</span>
-      <button data-tab="sources" aria-selected="false">Sources</button>
+      <button data-tab="reading" aria-selected="false">Reading</button>
+      <button data-tab="writing" aria-selected="false">Writing</button>
     </div>
   </nav>
   <section id="view"></section>
@@ -191,7 +176,7 @@
 <dialog id="dlg">
   <div class="dlg-head"><strong id="dlg-title">Brief</strong>
     <button onclick="document.getElementById('dlg').close()">Close</button></div>
-  <div class="cmd"><span id="dlg-cmd"></span><button id="dlg-copy">Copy</button></div>
+  <div id="dlg-cmds"></div>
   <pre id="dlg-body"></pre>
 </dialog>
 <!-- Posting a tweet. Pre-filled with the draft you picked and editable, because what you
@@ -232,6 +217,21 @@
     </div>
   </div>
 </dialog>
+<!-- Moving a reading between sections, or correcting its dates. -->
+<dialog id="move">
+  <div class="dlg-head"><strong id="move-title">Reading</strong>
+    <button onclick="document.getElementById('move').close()">Cancel</button></div>
+  <div style="padding:1rem">
+    <p class="meta" style="margin:0 0 .75rem"><span class="chip" id="move-what"></span></p>
+    <div style="display:flex;gap:1rem;flex-wrap:wrap">
+      <label class="meta"><span id="move-start-label">Started</span><input id="move-start" class="date" type="date"></label>
+      <label class="meta" id="move-end-row">Ended<input id="move-end" class="date" type="date"></label>
+    </div>
+    <div class="actions" style="justify-content:flex-end">
+      <button class="primary" id="move-save">Save</button>
+    </div>
+  </div>
+</dialog>
 <!-- The reader. A second dialog rather than a mode on the first one: the brief is
      something you copy into a terminal and the material is something you read, and
      one dialog doing both would have to hide half its own chrome each time. -->
@@ -250,8 +250,8 @@
 
 <script>
 const $ = s => document.querySelector(s);
-let S = { papers:{unread:[],read:[],rejected:[],cap:null}, prompts:[], tweets:[], voice:{}, config:{} };
-let searchResults = [], tab = "prompts", busy = false, hideDecided = false;
+let S = { reading:[], prompts:[], tweets:[], voice:{}, config:{} };
+let tab = "prompts", hideDecided = false;
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
   ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
@@ -259,11 +259,6 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
 function toast(msg, ms=2600) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), ms);
-}
-function setBusy(on, what) {
-  busy = on;
-  document.querySelectorAll("header button").forEach(b => b.disabled = on);
-  $("#status").textContent = on ? (what || "working…") : "";
 }
 async function api(path, opts={}) {
   const r = await fetch(path, {
@@ -275,46 +270,113 @@ async function api(path, opts={}) {
   return data;
 }
 
-// Sources does not draw from /api/state, so a poll leaves it alone rather than rebuilding
+// Writing does not draw from /api/state, so a poll leaves it alone rather than rebuilding
 // the cards under the cursor every twenty seconds.
-async function refresh() { S = await api("/api/state"); if (tab !== "sources") paint(); }
+async function refresh() { S = await api("/api/state"); if (tab !== "writing") paint(); }
 
-function paperCard(p, opts={}) {
-  const authors = (p.authors||[]).slice(0,3).join(", ") + ((p.authors||[]).length>3 ? " et al." : "");
-  const matched = (p.matched||[]).slice(0,6).map(m => `<span class="chip">${esc(m)}</span>`).join(" ");
-  const score = p.score ? `<span class="chip">${Number(p.score).toFixed(2)}</span>` : "";
-  let actions = "";
-  if (opts.queue) actions = `
-    <button onclick="mark('${esc(p.id)}','read')">✓ Read</button>
-    <button onclick="mark('${esc(p.id)}','rejected')">✗ Reject</button>`;
-  else if (opts.search) actions = p.in_queue
-    ? `<button disabled>Already queued</button>`
-    : `<button onclick="addPaper('${esc(p.id)}')">+ Add to queue</button>`;
-  return `<article class="card">
-    <h3>${esc(p.title)}</h3>
-    <div class="meta">${score}<span class="chip">${esc(p.id)}</span>
-      <span>${esc(p.primary_category||"")}</span><span>${esc(authors)}</span>
-      ${p.status==="read" ? '<span class="ok">✓ read</span>' : ""}
-      ${p.status==="rejected" ? '<span class="no">✗ rejected</span>' : ""}
-    </div>
-    ${p.why ? `<p style="margin:.45rem 0 .1rem"><strong>${esc(p.why)}</strong></p>` : ""}
-    ${matched ? `<div class="meta" style="margin-top:.3rem">matched ${matched}</div>` : ""}
-    <p class="abs" onclick="this.classList.toggle('open')">${esc(p.abstract)}</p>
-    <div class="actions">${actions}
-      <button onclick="window.open('${esc(p.url)}','_blank','noopener')">arxiv ↗</button>
-    </div></article>`;
+// --- the Reading tab: books, papers and essays in one list ------------------
+//
+// Nothing arrives here by itself; each entry is something you chose, and each can be read:
+// you own it, or its link opens. The buttons move an entry between sections and ask
+// for its dates; anything else about it is a session's to change (the reading-list skill).
+let doneShown = 10;
+
+const webLink = (url, label) => /^https?:\/\//.test(url || "")
+  ? `<button onclick="window.open('${esc(url).replace(/'/g, "%27")}','_blank','noopener')">${esc(label)} ↗</button>` : "";
+
+function readingRow(b) {
+  const act = (to, label) => `<button onclick="openMove('${esc(b.ref)}','${to}')">${label}</button>`;
+  const dates = [];
+  if (b.started) dates.push(`${b.status === "planned" ? "starts" : "started"} ${b.started}`);
+  if (b.finished) dates.push(`${b.status === "abandoned" ? "stopped" : "finished"} ${b.finished}`);
+  // One order for every section: Dates… first, then the moves by where they lead (reading,
+  // to read, finished, given up), leaving out the section the entry is already in.
+  const at = b.status || "finished", done = at === "finished" || at === "abandoned";
+  const moves = [
+    at !== "reading" && act("reading", done ? "↺ Still reading" : "Start"),
+    at !== "planned" && act("planned", "↺ To read"),
+    !done && act("finished", at === "planned" ? "✓ Read" : "✓ Finished"),
+    !done && act("abandoned", at === "planned" ? "✗ Not for me" : "✗ Gave up"),
+  ].filter(Boolean).join("");
+  return `<div class="row">
+    <div class="t">${esc(b.title)}</div>
+    <div class="meta"><span class="chip">${esc(b.kind)}</span><span>${esc(b.author)}</span>
+      ${dates.map(d => `<span>· ${esc(d)}</span>`).join("")}
+      ${b.status === "abandoned" ? `<span class="chip no">given up</span>` : ""}
+      ${b.demo ? `<span class="chip">demo</span>` : ""}</div>
+    ${b.why && (b.status === "planned" || b.status === "reading") ? `<div class="p">${esc(b.why)}</div>` : ""}
+    <div class="actions">${act(at, "Dates…")}${webLink(b.access, "Read it")}${moves}
+      <button onclick="openSource('reading','${esc(b.ref)}')">${b.holds === "abstract" ? "Abstract" : "Summary"}</button>
+    </div></div>`;
+}
+
+// Collapsible like Writing's, and drawn the same way (see srcCard). What you are in the middle
+// of starts open. Unlike Writing, this tab is repainted by the poll, so what is open is kept.
+const SHELVES = [
+  { key:"now",  label:"Reading now", blurb:"under way",                  of:["reading"] },
+  { key:"next", label:"To read",     blurb:"saved for later",            of:["planned"] },
+  { key:"done", label:"Done",        blurb:"finished and given up, newest first", of:["finished", "abandoned", ""] },
+];
+let shelfOpen = { now:true }, kindShown = "";
+const KIND_LABELS = { book:"Books", paper:"Papers", essay:"Essays" };
+function showKind(k) { kindShown = k; doneShown = PAGE; paint(); }
+function toggleShelf(key) { shelfOpen[key] = !shelfOpen[key]; doneShown = PAGE; paint(); }
+
+function readingView() {
+  const all = S.reading || [];
+  if (!all.length) return `<div class="empty">Nothing on your reading list.<br><br>
+    Tell a session in the <code>eliciter</code> repo what you are reading,<br>
+    or ask it to find something on a topic.</div>`;
+  const has = k => all.filter(b => b.kind === k).length;
+  const filter = `<div class="runbar filter" role="group" aria-label="Show">` +
+    [["", "All", all.length], ...Object.entries(KIND_LABELS).map(([k, l]) => [k, l, has(k)])]
+      .map(([k, l, n]) => `<button aria-pressed="${kindShown === k}" onclick="showKind('${k}')">${l} ${n}</button>`)
+      .join("") + `</div>`;
+  return filter + SHELVES.map(k => {
+    const rows = all.filter(b => k.of.includes(b.status) && (!kindShown || b.kind === kindShown));
+    const shown = k.key === "done" ? rows.slice(0, doneShown) : rows;
+    const more = shown.length < rows.length ? `<div class="more">
+      <span class="meta">showing ${shown.length} of ${rows.length}</span>
+      <button onclick="doneShown+=PAGE;paint()">Load ${PAGE} more</button></div>` : "";
+    return srcCard(k.label, `${k.blurb} · ${rows.length}`, !!shelfOpen[k.key], `toggleShelf('${k.key}')`,
+      (shown.map(readingRow).join("") || `<p class="meta">nothing here</p>`) + more);
+  }).join("");
+}
+
+// Every move asks for the dates, filled in with what is known and otherwise today: you
+// rarely say you finished something on the day you did.
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+                      return d.toISOString().slice(0, 10); };
+
+function openMove(ref, status) {
+  const b = (S.reading || []).find(x => x.ref === ref);
+  if (!b) return;
+  const ended = status === "finished" || status === "abandoned", now = today();
+  const began = b.started && (status === "planned" || b.started <= now) ? b.started : "";
+  const si = $("#move-start"), fi = $("#move-end");
+  $("#move-title").textContent = b.title;
+  $("#move-what").textContent = { planned:"To read", reading:"Reading now", finished:"Finished", abandoned:"Given up" }[status];
+  si.value = began || (status === "reading" || (ended && b.kind === "book") ? now : "");
+  fi.value = ended ? (b.finished || now) : "";
+  $("#move-start-label").textContent = status === "planned" ? "Planned start (optional)"
+    : ended && b.kind !== "book" ? "Started (optional)" : "Started";
+  $("#move-end-row").hidden = !ended;          // nothing unfinished has an end date
+  $("#move-save").onclick = async () => {
+    try {
+      S = await api("/api/reading", {method:"POST", body:JSON.stringify(
+        {ref, status, started:si.value, finished:ended ? fi.value : ""})});
+      $("#move").close(); paint(); toast("saved");
+    } catch (e) { toast(e.message, 5000); }
+  };
+  $("#move").showModal();
 }
 
 // --- source material, opened in place -------------------------------------
 //
-// Three ways to reach the same material, because there are three moments where you
-// want it. `materialBlock` is the excerpt the prompt already carries, rendered as
-// prose instead of as a <pre> and clipped rather than hidden behind a disclosure
-// triangle — the old <details> meant the commonest question about a prompt ("what
-// is this about?") cost a click every single time. `openSource` fetches the whole
-// thing into the reader. `sourceLink` is the button that does it, and it is the
-// same button whether it sits on a prompt, on a connection, or on a confluence
-// member, so anything the page names you can also read.
+// Two ways to reach the same material. `passageBlock` shows the passages a prompt
+// presents, in full, because they are the prompt. `openSource` fetches the whole item
+// into the reader, and `sourceLink` is the button that does it wherever it sits, so
+// anything the page names you can also read.
 
 function sourceLink(source, ref, label) {
   if (!source || !ref) return "";
@@ -322,22 +384,18 @@ function sourceLink(source, ref, label) {
            title="open ${esc(source)} · ${esc(ref)}">${esc(label || "read it")} →</button>`;
 }
 
-function materialBlock(p) {
-  if (!p.material) return "";
-  const long = p.material.length > 420 || p.material.split("\n").length > 7;
-  return `<div class="material">
-    <p class="body${long ? " clip" : ""}">${esc(p.material)}</p>
-    ${long ? `<button class="open" onclick="
-        this.previousElementSibling.classList.toggle('clip');
-        this.textContent = this.previousElementSibling.classList.contains('clip')
-          ? 'show the rest \u2193' : 'show less \u2191';">show the rest \u2193</button>` : ""}
-  </div>`;
+function passageBlock(p) {
+  return p.passages.map(x => `<div class="material">
+    <p class="body">${esc(x.text)}</p>
+    <div class="srcline"><span>— ${esc(x.from)}${x.date ? ", " + esc(x.date) : ""}</span>
+      <span class="src-tag">${esc(x.source)}</span> ${sourceLink(x.source, x.ref, "read it whole")}</div>
+  </div>`).join("")
+  + (p.because ? `<p class="meta">${esc(p.because)}</p>` : "")
+  + `<p class="question">What do you say to ${p.passages.length === 1 ? "this" : "these"}?</p>`;
 }
 
-// A prompt's provenance, and the whole reason the card is worth looking at. Every entry is
-// something a session actually read and cited, so every entry opens. One source or five is
-// the same markup — a cross-source prompt is just a prompt with more of these, which is
-// what replaced the old confluence special case.
+// Provenance as a list, for a tweet draft (and for a run from before prompts were
+// presentations). Every entry is something a session actually read, so every entry opens.
 function sourceBlock(p) {
   const items = p.sources || [];
   if (!items.length) return "";
@@ -353,8 +411,8 @@ function sourceBlock(p) {
 // or perceptua, and does not re-render prompts/latest.md; it records what you did with the
 // run, which is what the next session is shown when it writes the next one.
 //
-// "Written" is never set by opening a session. `Write this →` starts the writing; only you
-// know whether it got finished.
+// "Written" is never set by opening a session. `Respond →` starts the writing; only you know
+// whether it got finished, or whether there is another response in it.
 function promptCard(p) {
   const st = p.status || "open";
   const sources = p.sources || [];
@@ -367,7 +425,7 @@ function promptCard(p) {
               : st === "rejected" ? `<span class="chip no">✗ rejected</span>` : "";
   const when = (p.decided_at || "").slice(0, 10);
   const actions = st === "open"
-    ? `<button onclick="showBrief(${p.n})">Write this →</button>
+    ? `<button onclick="showBrief(${p.n})">Respond →</button>
        <button onclick="decide(${p.n},'written')">✓ Written</button>
        <button onclick="decide(${p.n},'rejected')">✗ Not this one</button>`
     : `<button onclick="decide(${p.n},'open')">↺ Back on offer</button>
@@ -376,17 +434,10 @@ function promptCard(p) {
     <h3>${p.n}. ${esc(p.title)}</h3>
     <div class="meta">
       ${badge}
-      <span class="chip">${esc(p.length)} form</span>
-      <span class="chip">${esc(p.register)} · ${esc(p.form)}</span>
       ${origin ? `<span class="chip">${esc(origin)}</span>` : ""}
-      <span>→ ${esc(p.project)}</span>
       ${when ? `<span>${esc(when)}</span>` : ""}
     </div>
-    <p style="margin:.5rem 0 .2rem"><strong>${esc(p.ask)}</strong></p>
-    ${p.because ? `<p class="abs open" style="margin-top:.2rem">${esc(p.because)}</p>` : ""}
-    ${sourceBlock(p)}
-    ${materialBlock(p)}
-    ${p.commit ? `<p class="meta" style="margin-top:.5rem">→ ${esc(p.commit)}</p>` : ""}
+    ${p.passages ? passageBlock(p) : `<p class="question">${esc(p.ask)}</p>${sourceBlock(p)}`}
     <div class="actions">${actions}</div>
   </article>`;
 }
@@ -531,28 +582,24 @@ async function openSource(source, ref) {
   } catch (e) { toast(e.message, 4000); }
 }
 
-// --- the Sources tab: every kind of input, one card each -------------------
+// --- the Writing tab: your own notes and writing, one card per kind -------------------
 //
-// Everything eliciter reads, for review. Each kind is a card that opens collapsed; expanding
+// Everything of yours that eliciter reads, for review. Each kind is a card that opens collapsed; expanding
 // one fetches its newest ten from /api/sources?kind=…, and "Load 10 more" pages on. Nothing
 // here is fetched until you ask — and nothing is polled — so an unopened card costs nothing,
 // and expanding tweets does not also read every audua transcript off disk.
 //
-// Books show every field but the summary (that is written for sessions, and opens in the
-// reader if you want it). Decided papers — what used to be the Decided tab — keep their
-// "↺ Back to queue" undo.
+// What you read by other people is the Reading tab's.
 const PAGE = 10;
 const KINDS = [
   { kind:"notes",    label:"indexia — notes",        blurb:"your notes, newest first" },
   { kind:"posts",    label:"perceptua — posts",      blurb:"published writing" },
   { kind:"misc",     label:"misc — dropped writing", blurb:"fragments and scanned pages" },
   { kind:"tweets",   label:"tweets — yours",         blurb:"what you posted" },
-  { kind:"books",    label:"books — reading list",   blurb:"newest read first; reading & planned lead" },
   { kind:"sessions", label:"audua — recordings",     blurb:"run recordings" },
-  { kind:"papers",   label:"arxiv — decided papers", blurb:"read and rejected, newest decision first" },
 ];
 // kind → { open, items, next, total, error, loading }. Reset whenever the tab is opened,
-// so Sources always starts with every card collapsed.
+// so Writing always starts with every card collapsed.
 let src = {};
 
 async function fetchKind(kind, offset, limit) {
@@ -570,17 +617,6 @@ async function loadKind(kind, more) {
   st.loading = false; paintSources();
 }
 
-// After an undo the list itself changed, so re-read as many rows as were showing.
-async function reloadKind(kind) {
-  const st = src[kind];
-  if (!st || !st.open) return;
-  try {
-    const d = await fetchKind(kind, 0, Math.max(PAGE, st.items.length));
-    st.items = d.items; st.next = d.next; st.total = d.total;
-  } catch (e) { st.error = e.message; }
-  paintSources();
-}
-
 function toggleKind(kind) {
   const st = src[kind] || (src[kind] = { open:false, items:[], next:null, total:0 });
   st.open = !st.open;
@@ -596,33 +632,14 @@ function genericRow(it, source) {
   </div>`;
 }
 
-function bookRow(b) {
-  const dates = [];
-  if (b.started) dates.push(`<span><b>${b.status === "planned" ? "starts" : "started"}</b>${esc(b.started)}</span>`);
-  if (b.finished) dates.push(`<span><b>${b.status === "abandoned" ? "stopped" : "finished"}</b>${esc(b.finished)}</span>`);
-  const tone = b.status === "finished" ? " ok" : b.status === "abandoned" ? " no" : "";
-  return `<div class="row">
-    <div class="t">${sourceLink("books", b.ref, b.title)} <span class="p">${esc(b.author)}</span></div>
-    <div class="p dates">
-      <span class="chip ${esc(b.status)}${tone}">${esc(b.status || "?")}</span>
-      ${dates.join("<span>·</span>")}
-      ${b.demo ? `<span class="chip">demo</span>` : ""}
-    </div>
-  </div>`;
-}
-
-function paperRow(p) {
-  const tone = p.status === "read" ? "ok" : "no";
-  return `<div class="row">
-    <div class="t">${sourceLink("arxiv", p.ref, p.title)}</div>
-    <div class="p dates"><span class="chip ${tone}">${p.status === "read" ? "✓ read" : "✗ rejected"}</span>
-      <span>${esc(p.date)}</span>${p.extra ? `<span>· ${esc(p.extra)}</span>` : ""}</div>
-    ${p.preview ? `<div class="p">${esc(p.preview)}</div>` : ""}
-    <div class="acts">
-      <button onclick="mark('${esc(p.ref)}','unread')">↺ Back to queue</button>
-      ${p.url ? `<button onclick="window.open('${esc(p.url)}','_blank','noopener')">arxiv ↗</button>` : ""}
-    </div>
-  </div>`;
+// One collapsible section: the header is the button, and `body` is drawn only while open.
+function srcCard(label, blurb, open, onclick, body) {
+  return `<section class="card src">
+    <button class="src-head" aria-expanded="${open}" onclick="${onclick}">
+      <span class="caret">▸</span><h2>${esc(label)}</h2>
+      <span class="meta">${esc(blurb)}</span>
+    </button>${open ? `<div class="src-body">${body}</div>` : ""}
+  </section>`;
 }
 
 function kindCard(k) {
@@ -630,26 +647,19 @@ function kindCard(k) {
   const count = st.open && st.total != null && !st.error && st.items ? `${st.total}` : "";
   let body = "";
   if (st.open) {
-    const row = k.kind === "books" ? bookRow : k.kind === "papers" ? paperRow
-              : it => genericRow(it, st.source);
-    body = `<div class="src-body">
+    const row = it => genericRow(it, st.source);
+    body = `
       ${st.error ? `<p class="meta no">unavailable — ${esc(st.error)}</p>` : ""}
       ${!st.error && !st.items.length ? `<p class="meta">${st.loading ? "reading…" : "nothing here"}</p>` : ""}
       ${st.items.map(row).join("")}
       ${st.items.length ? `<div class="more"><span class="meta">showing ${st.items.length} of ${st.total}</span>
-        ${st.next != null ? `<button onclick="loadKind('${k.kind}',true)" ${st.loading ? "disabled" : ""}>Load ${PAGE} more</button>` : ""}</div>` : ""}
-    </div>`;
+        ${st.next != null ? `<button onclick="loadKind('${k.kind}',true)" ${st.loading ? "disabled" : ""}>Load ${PAGE} more</button>` : ""}</div>` : ""}`;
   }
-  return `<section class="card src">
-    <button class="src-head" aria-expanded="${!!st.open}" onclick="toggleKind('${k.kind}')">
-      <span class="caret">▸</span><h2>${esc(k.label)}</h2>
-      <span class="meta">${esc(k.blurb)}${count ? ` · ${count}` : ""}</span>
-    </button>${body}
-  </section>`;
+  return srcCard(k.label, k.blurb + (count ? ` · ${count}` : ""), !!st.open, `toggleKind('${k.kind}')`, body);
 }
 
 function sourcesView() { return KINDS.map(kindCard).join(""); }
-function paintSources() { if (tab === "sources") $("#view").innerHTML = sourcesView(); }
+function paintSources() { if (tab === "writing") $("#view").innerHTML = sourcesView(); }
 
 function paint() {
   const v = $("#view");
@@ -670,9 +680,9 @@ function paint() {
       // empty state is instructions rather than a button — the page cannot start a session
       // any more than it can start the writing one. Both hand over a command instead.
       : `<div class="empty">No prompts yet.<br><br>
-           <code>bash scripts/gather.sh</code> reads your sources (cron does this each
-           morning),<br>then open a session in the <code>eliciter</code> repo and ask for prompts.
-           <br><br>They appear here as soon as the session renders them.</div>`;
+           Open a session in the <code>eliciter</code> repo and ask for prompts.
+           <br>It reads your sources and sets passages from them side by side for you to
+           answer;<br>they appear here as soon as it renders them.</div>`;
   } else if (tab === "tweets") {
     const all = S.tweets || [], statusOf = c => c.status || "open";
     const nP = all.filter(c => statusOf(c) === "posted").length;
@@ -692,41 +702,21 @@ function paint() {
            Open a session in the <code>eliciter</code> repo and say you want to write tweets.
            <br>It pitches a topic from your recent reading &amp; writing; you write the tweet
            together,<br>and each one you call finished lands here, ready to post.</div>`);
-  } else if (tab === "papers") {
-    const u = S.papers.unread;
-    v.innerHTML = (u.length
-      ? `<p class="meta" style="margin:0 0 .7rem">${u.length} waiting${S.papers.cap == null ? "" : ` · cap ${S.papers.cap}`}</p>`
-        + u.map(p => paperCard(p, {queue:true})).join("")
-      // Which papers are worth queuing is a session's judgement now, over the whole week
-      // rather than the top ten by term overlap — so this is instructions, like the
-      // prompts tab. Search still adds by hand: asking for a paper by name is a decision.
-      : `<div class="empty">Queue is empty.<br><br>
-           <code>bash scripts/sweep.sh fetch</code> pulls the week, then ask a session
-           to pick — <br>or find a specific paper in <strong>Search</strong> and add it.</div>`);
-  } else if (tab === "sources") {
+  } else if (tab === "reading") {
+    v.innerHTML = readingView();
+  } else if (tab === "writing") {
     v.innerHTML = sourcesView();
-  } else {
-    v.innerHTML = searchResults.length
-      ? searchResults.map(p => paperCard(p, {search:true})).join("")
-      : `<div class="empty">Search arxiv from the bar above. Rejected papers can be
-         re-added here — searching ignores the interest filter.</div>`;
   }
 }
 
 function show(name) {
-  if (name === "sources") src = {};         // Sources always opens with every card collapsed
+  if (name === "writing") src = {};         // Writing always opens with every card collapsed
   tab = name;
   document.querySelectorAll("#tabs button").forEach(b =>
     b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   paint();
 }
 
-async function mark(id, status) {
-  try { S = await api("/api/status", {method:"POST", body:JSON.stringify({id, status})});
-        paint(); toast(status === "unread" ? "back in the queue" : `marked ${status}`);
-        if (tab === "sources") reloadKind("papers"); }
-  catch (e) { toast(e.message); }
-}
 // The title rides along as a staleness guard: a session can replace the whole run between
 // polls, and then prompt 3 on this page is not prompt 3 on disk. The server compares and
 // refuses (409) rather than deciding about the wrong prompt, and we repaint with the run
@@ -743,20 +733,18 @@ async function decide(n, status) {
     refresh().catch(() => {});
   }
 }
-async function addPaper(id) {
-  const paper = searchResults.find(p => p.id === id);
-  try { await api("/api/add", {method:"POST", body:JSON.stringify({paper})});
-        paper.in_queue = true; await refresh(); paint(); toast("added to queue"); }
-  catch (e) { toast(e.message); }
-}
 async function showBrief(n) {
   try {
     const b = await api(`/api/brief?n=${n}`);
-    $("#dlg-title").textContent = `Prompt ${n} → ${b.project}`;
-    $("#dlg-cmd").textContent = `cd ${b.cwd} && ${b.command}`;
+    $("#dlg-title").textContent = `${n}. ${b.title}`;
+    // One command per place: where a response belongs is yours to say, once you have one.
+    $("#dlg-cmds").innerHTML = Object.entries(b.commands).map(([place, cmd]) =>
+      `<div class="cmd"><span>${esc(cmd)}</span><button data-cmd="${esc(cmd)}">Copy for ${esc(place)}</button></div>`).join("");
     $("#dlg-body").textContent = b.brief;
-    $("#dlg-copy").onclick = async () => {
-      await navigator.clipboard.writeText($("#dlg-cmd").textContent);
+    $("#dlg-cmds").onclick = async e => {
+      const cmd = e.target.dataset.cmd;
+      if (!cmd) return;
+      await navigator.clipboard.writeText(cmd);
       toast("command copied — paste it in a terminal");
     };
     $("#dlg").showModal();
@@ -764,34 +752,23 @@ async function showBrief(n) {
 }
 
 $("#tabs").onclick = e => { if (e.target.dataset.tab) show(e.target.dataset.tab); };
-async function doSearch() {
-  const q = $("#q").value.trim();
-  if (!q) return;
-  setBusy(true, "searching arxiv…");
-  try { const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
-        searchResults = r.results; show("search");
-        toast(`${r.results.length} result(s)`); }
-  catch (e) { toast(e.message, 5000); } finally { setBusy(false); }
-}
-$("#go").onclick = doSearch;
-$("#q").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
 
 // The server is now backgroundable (scripts/ui.sh start), so a tab can outlive the CLI
-// invocation that changed the queue. Every /api/state read is already fresh off disk
+// invocation that changed the list. Every /api/state read is already fresh off disk
 // (see webui.state_payload) — this just makes sure an open tab actually asks again:
 // on an interval while visible, and immediately on getting focus back.
 let pollTimer = null;
 function schedulePoll() {
   clearTimeout(pollTimer);
   pollTimer = setTimeout(async () => {
-    if (!busy && !document.hidden) { try { await refresh(); } catch (e) { /* transient */ } }
+    if (!document.hidden) { try { await refresh(); } catch (e) { /* transient */ } }
     schedulePoll();
   }, 20000);
 }
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !busy) refresh().catch(() => {});
+  if (!document.hidden) refresh().catch(() => {});
 });
-window.addEventListener("focus", () => { if (!busy) refresh().catch(() => {}); });
+window.addEventListener("focus", () => { refresh().catch(() => {}); });
 
 refresh().catch(e => toast(e.message, 6000));
 schedulePoll();

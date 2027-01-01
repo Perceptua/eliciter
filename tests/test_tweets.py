@@ -222,8 +222,8 @@ class TestDormantTopics(unittest.TestCase):
                                   "created_at": "2026-11-20 09:00:00.000"}]},
             "misc": [{"ref": "m.md", "title": "m", "date": "2026-10-02T00:00:00+00:00"}],
             "posts": [], "tweets": [],
-            "papers": {"read": [{"ref": "2611.1", "title": "new paper",
-                                 "read_on": "2026-11-21"}]},
+            "reading": [{"ref": "new.md", "title": "new paper", "status": "finished",
+                         "finished": "2026-11-21"}],
         }
 
     def topic(self, title, outcome, at):
@@ -232,7 +232,7 @@ class TestDormantTopics(unittest.TestCase):
     def test_newer_material_is_listed_and_older_is_not(self):
         [d] = material._dormant_topics(self.data(
             [self.topic("Fungi", "passed", "2026-11-17T19:00:00+00:00")]))
-        self.assertEqual([e["ref"] for e in d["newer"]], ["2611.1", "N2"])
+        self.assertEqual([e["ref"] for e in d["newer"]], ["new.md", "N2"])
 
     def test_nothing_newer_means_nothing_listed(self):
         [d] = material._dormant_topics(self.data(

@@ -126,7 +126,7 @@ class Run:
         """
         # ValueError, not SystemExit: unlike the paper queue this is reached from the UI as
         # well as the CLI, and a bad status posted by a browser is a bad request, not a
-        # reason for the server to report the queue unreachable.
+        # reason for the server to report the run unreachable.
         if status not in self.statuses:
             raise ValueError(f"unknown status {status!r} — "
                              f"one of {', '.join(self.statuses)}")

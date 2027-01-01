@@ -7,7 +7,7 @@ magnitude, for a page that shows two lists and runs four commands.
 
 **Nothing here reaches around the read-only gate.** The UI calls `corpus.connect()` like
 everything else, so it can read indexia and cannot write to it. What it *does* write is
-eliciter's own state — the reading queue — which is a record of your decisions, not a change
+eliciter's own state and your reading list, which are records of your decisions, not a change
 to either corpus.
 
 Safety posture, matching indexia's (loopback-only, single-user, no auth):
@@ -33,26 +33,26 @@ client already makes against nomothetic's API.
 prompts" over `/api/elicit`, and "Sweep arxiv" over `/api/sweep` — from when prompts and
 paper relevance were both settled by term overlap. Both judgements are a Claude session's
 now (`state/material.json` → `state/prompts.json`; `state/candidates.json` →
-`state/picks.json`), and a browser cannot start a session, which is the same boundary
-"Write this →" has always had.
+a recommendation), and a browser cannot start a session, which is the same boundary
+"Respond →" has always had.
 
-What is left is everything that is genuinely a fact or a decision *you* make: the queue and
+What is left is everything that is genuinely a fact or a decision *you* make: the reading list and
 its statuses, the prompts and their material, the tweet drafts and which you posted,
-the source catalogue, and ad-hoc arxiv search
-with a one-click add — searching for a paper by name and queuing it is your call, not a
-ranking. So the page shows, opens, and records; it does not choose.
+and the catalogue of your notes and writing. Finding something to read is a judgement too, so
+it is a session's (the `find-reading` skill). So the page shows, opens, and records; it does not choose.
 
 **Source material is served separately from state.** `/api/state` is polled every twenty
-seconds and has to stay cheap, so it carries prompts and the queue and nothing else.
-`/api/sources?kind=…` (one kind of input — notes, posts, misc, tweets, books, recordings,
-decided papers — a page of ten at a time) and `/api/source` (one item, in full) are fetched
+seconds and has to stay cheap, so it carries prompts and the reading list and nothing else.
+`/api/sources?kind=…` (one kind of input — notes, posts, misc, tweets,
+recordings — a page of ten at a time) and `/api/source` (one item, in full) are fetched
 only when you ask to look at something.
 That is the difference between a page that idles at two JSON reads and one that reads
 seventeen poems and three transcripts off disk three times a minute.
 
 Session spawning is the one thing the browser genuinely cannot do: `claude` is an
 interactive terminal program and there is no terminal here. So `/api/brief` returns the
-exact command plus the full brief, and the page gives you both to copy. That is the honest
+exact command for each place you might respond in, plus the full brief, and the page
+gives you both to copy. That is the honest
 boundary rather than a launch button that half-works — and it is now the boundary for
 generating prompts as well as for writing them.
 """
@@ -65,13 +65,13 @@ import urllib.parse
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import (arxiv, audua, books, config, corpus, misc, posts, readonly, run, status,
-               tweetrun, tweets, voice)
+from . import (arxiv, audua, books, bookstore, config, corpus, misc, posts, readonly, run,
+               signals, status, tweetrun, tweets, voice)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "ui.html")
 
-# Marking a paper and adding one both rewrite the queue file, and a double click can
+# Marking an entry and adding one both write to the reading list, and a double click can
 # overlap them. One lock across the mutating routes keeps it consistent with no finer scheme.
 _lock = threading.Lock()
 
@@ -100,7 +100,6 @@ def _attach_counts(drafts):
 
 def state_payload():
     """Everything the page renders, in one round trip."""
-    q = status.Queue()
     # Read through `run.Run` rather than json.load here, so the page and the CLI agree on
     # what a prompt with no `status` field means (open) instead of each deciding for itself.
     listed = [{**p, "status": run.status_of(p)} for p in run.Run().prompts]
@@ -115,12 +114,8 @@ def state_payload():
         n_tweets = None
     v = voice.load(n_tweets=n_tweets)
     return {
-        "papers": {
-            "unread": q.active(),
-            "read": q.by_status("read"),
-            "rejected": q.by_status("rejected"),
-            "cap": config.i("ELICITER_ARXIV_KEEP"),
-        },
+        # Everything but the text, which is for sessions and opens in the reader.
+        "reading": [{k: v for k, v in b.items() if k != "summary"} for b in books.load()],
         "prompts": listed,
         "tweets": drafts,
         "voice": {k: v.get(k) for k in ("exists", "built_at", "built_from", "tweets_now",
@@ -149,7 +144,7 @@ def _first_lines(text, n=2, width=180):
 
 
 # Each kind of input, newest first, as catalogue rows (metadata and a preview, no bodies).
-# The Sources tab opens with every kind collapsed and asks for a kind only when you expand
+# The Writing tab opens with every kind collapsed and asks for a kind only when you expand
 # it, ten rows at a time — so opening the tab reads nothing, and expanding tweets does not
 # also read every audua transcript. `source` is the name the reader (`source_detail`)
 # opens a row's ref under.
@@ -174,15 +169,6 @@ def _rows_tweets():
             for t in tweets.load()]
 
 
-def _rows_books():
-    # Everything but the summary: the summary is for sessions, and
-    # it is one click away in the reader for anyone who wants it.
-    return [{"ref": b["ref"], "title": b["title"], "author": b["author"],
-             "status": b["status"], "started": b["started"], "finished": b["finished"],
-             "demo": b["demo"], "date": b["finished"] or b["started"]}
-            for b in books.load()]
-
-
 def _rows_sessions():
     out = []
     for s in audua.sessions():
@@ -194,27 +180,13 @@ def _rows_sessions():
     return out
 
 
-def _rows_papers():
-    # Papers you have decided about — what the Decided tab used to show. Unread papers are
-    # the Queue tab's: they are waiting on you, not material yet.
-    q = status.Queue()
-    decided = [p for p in q.papers.values() if p.get("status") in ("read", "rejected")]
-    return [{"ref": p.get("id"), "title": p.get("title", ""),
-             "date": (p.get("changed_at") or "")[:10], "status": p.get("status"),
-             "url": p.get("url", ""), "extra": p.get("primary_category", ""),
-             "preview": _first_lines(p.get("abstract"))}
-            for p in sorted(decided, key=lambda p: p.get("changed_at") or "", reverse=True)]
-
-
 SOURCE_KINDS = {
     # kind: (reader source name, rows function)
     "notes": ("indexia", None),                       # paged in the database, see below
     "posts": ("perceptua", _rows_posts),
     "misc": ("misc", _rows_misc),
     "tweets": ("tweets", _rows_tweets),
-    "books": ("books", _rows_books),
     "sessions": ("audua", _rows_sessions),
-    "papers": ("arxiv", _rows_papers),
 }
 
 
@@ -250,6 +222,7 @@ def source_detail(source, ref):
     rendering of a thing would be a worse version of the file it is rendering.
     """
     ref = (ref or "").strip()
+    source = signals.canonical(source)          # older runs say `books` and `arxiv`
     if not ref:
         raise KeyError("no ref given")
 
@@ -284,15 +257,26 @@ def source_detail(source, ref):
                         "where": os.path.join(config.tweets_dir(), t["file"])}
         raise KeyError(f"no tweet {ref!r}")
 
-    # The reader is where a book's summary *is* shown: the books card leaves it out because
-    # it is written for sessions, but a prompt citing a book should still open to something.
-    if source == "books":
-        b = books.find(ref)
-        when = b["started"] + (f" → {b['finished']}" if b["finished"] else "")
+    # The reader is where an entry's text *is* shown: the Reading tab leaves it out because a
+    # summary is written for sessions, but a prompt citing a book should open to something.
+    if source == "reading":
+        try:
+            b = books.find(ref)
+        except KeyError:
+            # A paper an older draft cites that was never kept on the list.
+            p = status.Queue().find(ref)
+            if not p:
+                raise
+            return {"source": source, "ref": p["id"], "title": p.get("title", ""),
+                    "subtitle": ", ".join(p.get("authors") or []),
+                    "body": p.get("abstract", ""), "where": p.get("url", "")}
+        when = " → ".join(d for d in (b["started"], b["finished"]) if d)
         return {"source": source, "ref": b["ref"], "title": b["title"],
-                "subtitle": f"{b['author']} · {b['status']} · {when}",
-                "body": b["summary"] or "(no summary)",
-                "where": os.path.join(config.books_dir(), b["ref"])}
+                "subtitle": " · ".join(x for x in (b["author"], b["status"], when,
+                                                   b["holds"]) if x),
+                "body": b["summary"] or f"(no {b['holds']})",
+                "where": os.path.join(config.books_dir(), b["ref"])
+                if b["access"] == books.OWNED else b["access"]}
 
     if source == "voice":
         v = voice.load()
@@ -335,15 +319,6 @@ def source_detail(source, ref):
                 "body": "\n\n---\n\n".join(chunks),
                 "where": f"indexia note {ref}"}
 
-    if source == "arxiv":
-        p = status.Queue().find(ref)
-        if not p:
-            raise KeyError(f"no paper {ref!r} in the queue")
-        authors = ", ".join(p.get("authors") or [])
-        return {"source": source, "ref": p.get("id"), "title": p.get("title", ""),
-                "subtitle": f"{p.get('primary_category', '')} · {authors}",
-                "body": p.get("abstract", ""), "where": p.get("url", "")}
-
     raise KeyError(f"{source!r} is not a readable source")
 
 
@@ -356,7 +331,7 @@ def _safe_db():
 
 
 def brief_for(n):
-    """The session brief for prompt `n`, plus the command that opens it.
+    """The session brief for prompt `n`, plus the command that opens it in each place.
 
     Imported from the script that owns it so there is exactly one wording of the brief;
     duplicating it here is how the two would drift.
@@ -368,9 +343,12 @@ def brief_for(n):
     spec.loader.exec_module(mod)
     for p in mod.load_prompts():
         if p["n"] == n:
-            return {"n": n, "project": p["project"], "brief": mod.seed_text(p),
-                    "command": f"bash scripts/write.sh {n}",
-                    "cwd": mod.PROJECT_DIRS[p["project"]]()}
+            # `write.sh` lives here and changes directory itself, so the command starts in
+            # this repo whichever place you respond in.
+            root = os.path.dirname(HERE)
+            return {"n": n, "title": p["title"], "brief": mod.seed_text(p),
+                    "commands": {place: f"cd {root} && bash scripts/write.sh {n} {place}"
+                                 for place in mod.PLACES}}
     raise KeyError(f"no prompt {n}")
 
 
@@ -416,15 +394,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, fh.read(), "text/html; charset=utf-8")
             if url.path == "/api/state":
                 return self._json(200, state_payload())
-            if url.path == "/api/search":
-                term = (q.get("q") or [""])[0]
-                results = arxiv.search(term, max_results=int((q.get("n") or [20])[0]),
-                                       log=lambda *_: None)
-                queue = status.Queue()
-                for r in results:
-                    r["in_queue"] = queue.seen(r["id"])
-                return self._json(200, {"query": term, "results": results})
-            # One kind of input, a page at a time. Not part of /api/state: the Sources tab
+            # One kind of input, a page at a time. Not part of /api/state: the Writing tab
             # asks when a card is expanded and when you press "load more", and never polls.
             if url.path == "/api/sources":
                 return self._json(200, source_page((q.get("kind") or [""])[0],
@@ -455,11 +425,10 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}") if length else {}
         try:
-            if url.path == "/api/status":
+            if url.path == "/api/reading":
                 with _lock:
-                    qq = status.Queue()
-                    qq.mark(body["id"], body["status"])
-                    qq.save()
+                    bookstore.mark(body["ref"], body["status"],
+                                   started=body.get("started"), finished=body.get("finished"))
                 return self._json(200, state_payload())
             # Deciding about a prompt is the same kind of act as marking a paper read: a
             # record of what *you* did, kept in eliciter's own state. It is not the UI
@@ -487,12 +456,6 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         tweetrun.decide(int(body["n"]), st, title=body.get("title"))
                 return self._json(200, state_payload())
-            if url.path == "/api/add":
-                with _lock:
-                    qq = status.Queue()
-                    entry, existed = qq.add(body["paper"])
-                    qq.save()
-                return self._json(200, {"added": not existed, "paper": entry})
             return self._send(404, "not found", "text/plain")
         except run.StaleRun as e:
             # 409, not 404: the request was well formed and the prompt exists — it is just

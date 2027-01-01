@@ -186,6 +186,6 @@ def tweets_dir(path):
 
 
 def books_dir(path):
-    """The gated handle on the books folder — your reading list outside arxiv. Reads go
+    """The gated handle on the books folder — your reading list. Reads go
     through here; the one writer is `bookstore.py`."""
     return ReadOnlyDir(path)

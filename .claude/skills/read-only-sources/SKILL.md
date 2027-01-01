@@ -88,7 +88,7 @@ indexia is not eliciter writing a note. `material.gather()` still only ever read
 through `readonly.misc_dir()`.
 
 If a user asks eliciter to save a note for them, the answer is to run
-`bash scripts/write.sh <n>` and do it in indexia — not to add a write path here.
+`bash scripts/write.sh <n> indexia` and do it there — not to add a write path here.
 
 ## tweets/: one writer, by design
 
@@ -111,14 +111,14 @@ under the tweets dir yourself.
 
 ## books/: one writer, the same way
 
-`books/` is the user's reading list outside arxiv (the `reading-list` skill). Reads go
+`books/` is the user's reading list: books, papers and essays (the `reading-list` skill). Reads go
 through `readonly.books_dir()` (or `books.load()`); `eliciterlib/bookstore.py` is the only
-writer — `add` (refuses a book already there), `update` (rewrites that one book in place),
+writer — `add` (refuses one already there), `update` (rewrites that one entry in place),
 and `clear_demo` (deletes only files marked `demo: true`). From new code call those; do not
 open a file under the books dir yourself.
 `tests/test_readonly.py::test_only_bookstore_writes_into_books` enforces it.
 
 eliciter writes nothing about audua at all — which sessions are eligible to prompt is
 computed statelessly from each session's date against a recency window (`audua.is_recent`),
-not tracked in a file. Contrast `state/papers.json`, which *does* record a fact about your
-reading of the corpus (marked read/rejected) because there is no other way to know it.
+not tracked in a file. Contrast `state/papers.json`, which *does* record the papers the user
+turned down, because there is no other way to know it.

@@ -1,4 +1,4 @@
-"""eliciter — ask for writing, based on what you have been reading and writing.
+"""eliciter — show you again what you have been reading and writing, and ask for a response.
 
 Import order matters exactly once: `config.bootstrap()` must run before anything that
 touches `notelib` or `analytics`, because it is what puts indexia's `scripts/` on

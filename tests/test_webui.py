@@ -2,7 +2,7 @@
 
 This exists because of a specific bug. Removing the sweep route from `webui.py` took the
 neighbouring `sources_payload` and `source_detail` with it — the handler still referenced
-them, so `/api/sources` raised `NameError` and the Sources tab was dead. Nothing caught it:
+them, so `/api/sources` raised `NameError` and the catalogue tab was dead. Nothing caught it:
 the module imported fine, the page loaded fine, and the only broken thing was a route
 nobody re-tested after the edit.
 
@@ -81,7 +81,7 @@ class TestRoutes(unittest.TestCase):
         code, body = self.get("/api/state")
         self.assertEqual(code, 200)
         data = json.loads(body)
-        for key in ("papers", "prompts", "tweets", "voice", "config"):
+        for key in ("reading", "prompts", "tweets", "voice", "config"):
             self.assertIn(key, data)
 
     def test_sources_every_kind_answers(self):
@@ -126,29 +126,24 @@ class TestRoutes(unittest.TestCase):
             self.assertTrue(json.loads(body).get("body"), f"{source} returned no text")
 
     def test_prompt_decision_round_trip(self):
-        """Mark a prompt, see it in /api/state, then put it back exactly as it was.
-
-        This is the one test here that writes, and it writes to the run the user is
-        actually looking at — so it restores the prompt's original status in a finally,
-        including the case where it was already decided.
-        """
-        prompts = json.loads(self.get("/api/state")[1])["prompts"]
-        if not prompts:
-            self.skipTest("no standing run to decide about")
-        p = prompts[0]
-        before = p.get("status") or "open"
-        try:
-            code, body = self.post("/api/prompt",
-                                   {"n": p["n"], "status": "rejected", "title": p["title"]})
-            self.assertEqual(code, 200, body[:300])
-            back = next(x for x in json.loads(body)["prompts"] if x["n"] == p["n"])
-            self.assertEqual(back["status"], "rejected")
-            self.assertTrue(back.get("decided_at"))
-        finally:
-            self.post("/api/prompt", {"n": p["n"], "status": before, "title": p["title"]})
-        after = json.loads(self.get("/api/state")[1])["prompts"]
-        self.assertEqual((next(x for x in after if x["n"] == p["n"]).get("status")
-                          or "open"), before)
+        """Mark a prompt, see it in /api/state, put it back. Against a temp run: this used
+        to write to the standing one, and restoring a decision restamped its date."""
+        import tempfile
+        from unittest import mock
+        from eliciterlib import render
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "prompts.json"), "w", encoding="utf-8") as fh:
+                json.dump({"prompts": render.validate([{"title": "A", "passages": [
+                    {"source": "misc", "ref": "a.md", "from": "You", "text": "x"}]}])}, fh)
+            with mock.patch.object(config, "out_dir", lambda *_: d):
+                for status in ("rejected", "open"):
+                    code, body = self.post("/api/prompt",
+                                           {"n": 1, "status": status, "title": "A"})
+                    self.assertEqual(code, 200, body[:300])
+                    [p] = json.loads(self.get("/api/state")[1])["prompts"]
+                    self.assertEqual(p["status"], status)
+                    self.assertEqual(bool(p.get("decided_at")), status == "rejected")
+                    self.assertEqual(p["passages"][0]["text"], "x")
 
     def test_stale_decision_is_refused(self):
         """A title that does not match means the run changed under the page: 409, no write."""
@@ -212,32 +207,37 @@ class TestRoutes(unittest.TestCase):
                 self.assertEqual(self.post("/api/tweet", {"n": 1, "status": "rejected"},
                                            headers={"X-Eliciter": ""})[0], 403)
 
-    def test_books_pages(self):
-        """The books card, against a temp books/: ten at a time, newest read first, no
-        summary, and `next` running out exactly at the end."""
+    def test_reading_list(self):
+        """Move an entry along and open it, against a temp list."""
         import tempfile
         from unittest import mock
         from eliciterlib import bookstore
-        with tempfile.TemporaryDirectory() as d:
-            for i in range(12):
-                bookstore.add(f"Play {i}", "W. S.", "finished", f"2026-01-{i + 1:02d}",
-                              finished=f"2026-03-{i + 1:02d}", summary="s", root=d)
-            with mock.patch.dict(os.environ, {"ELICITER_BOOKS_DIR": d}):
-                code, body = self.get("/api/sources?kind=books")
-                self.assertEqual(code, 200, body[:300])
-                first = json.loads(body)
-                self.assertEqual((len(first["items"]), first["total"], first["next"]),
-                                 (10, 12, 10))
-                self.assertEqual(first["items"][0]["title"], "Play 11")
-                self.assertNotIn("summary", first["items"][0])
-                rest = json.loads(self.get(
-                    f"/api/sources?kind=books&offset={first['next']}&limit=10")[1])
-                self.assertEqual((len(rest["items"]), rest["next"]), (2, None))
-                self.assertEqual(rest["items"][-1]["title"], "Play 0")
-                ref = urllib.parse.quote(first["items"][0]["ref"])
-                code, body = self.get(f"/api/source?source=books&ref={ref}")
-                self.assertEqual((code, json.loads(body)["body"]), (200, "s"))
-                self.assertEqual(self.get("/api/source?source=books&ref=nope")[0], 404)
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(os.environ, {"ELICITER_BOOKS_DIR": d}):
+            ref, _ = bookstore.add("On goals", "A. B.", "planned", kind="paper",
+                                   access="https://arxiv.org/abs/2609.19448",
+                                   summary="We study goals.", holds="abstract")
+            [b] = json.loads(self.get("/api/state")[1])["reading"]
+            self.assertEqual((b["status"], b["kind"], b["access"]),
+                             ("planned", "paper", "https://arxiv.org/abs/2609.19448"))
+            self.assertNotIn("summary", b)
+            code, body = self.post("/api/reading", {"ref": ref, "status": "finished"})
+            self.assertEqual(code, 200, body[:300])
+            self.assertTrue(json.loads(body)["reading"][0]["finished"])
+            code, body = self.post("/api/reading", {"ref": ref, "status": "finished",
+                                                    "started": "2026-12-25", "finished": "2026-12-30"})
+            [b] = json.loads(body)["reading"]
+            self.assertEqual((b["started"], b["finished"]), ("2026-12-25", "2026-12-30"))
+            self.assertEqual(self.post("/api/reading", {"ref": ref, "status": "finished",
+                                                        "started": "nope"})[0], 400)
+            self.assertEqual(self.post("/api/reading", {"ref": ref, "status": "skimmed"})[0], 400)
+            self.assertEqual(self.post("/api/reading", {"ref": "nope", "status": "reading"})[0], 404)
+
+            # By its name now, and by the ones older prompts use.
+            for source, name in (("reading", ref), ("arxiv", "2609.19448v1"), ("books", ref)):
+                code, body = self.get(f"/api/source?source={source}&ref={name}")
+                self.assertEqual((code, json.loads(body).get("body")), (200, "We study goals."))
+            self.assertEqual(self.get("/api/source?source=reading&ref=nope")[0], 404)
 
     # -- failures are 404s, never 500s ---------------------------------------
     def test_unknown_source_is_404(self):
@@ -257,12 +257,12 @@ class TestRoutes(unittest.TestCase):
     def test_removed_routes_are_gone(self):
         """Elicit and sweep were removed on purpose — judgement is a session's, not a
         button's. If either comes back it should be a deliberate change, not a leftover."""
-        for path in ("/api/elicit", "/api/sweep"):
+        for path in ("/api/elicit", "/api/sweep", "/api/status", "/api/add"):
             self.assertEqual(self.post(path)[0], 404, path)
 
     # -- the guards still guard ----------------------------------------------
     def test_mutating_request_needs_the_header(self):
-        code, _ = self.post("/api/status", {"id": "x", "status": "read"},
+        code, _ = self.post("/api/reading", {"ref": "x", "status": "finished"},
                             headers={"X-Eliciter": ""})
         self.assertEqual(code, 403)
 

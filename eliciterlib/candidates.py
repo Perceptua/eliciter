@@ -1,8 +1,8 @@
 """The week's arxiv sweep, held for a reader.
 
 The same split the prompts took: **fetching is a script, judging is a session.** This
-module fetches and holds; `scripts/sweep.py` is its CLI; the `reading-queue` skill decides
-what actually reaches the queue.
+module fetches and holds; `scripts/sweep.py` is its CLI; a session recommends, and only what
+you choose is saved.
 
 What was wrong with deciding here. The old sweep scored every abstract against the interest
 profile, dropped anything that matched no *stated* interest, and topped the queue up with
@@ -21,7 +21,7 @@ back on exactly that and it is an arms race you lose slowly.
 Both dissolve if a reader is the second stage, so the funnel is now:
 
     ~1160 swept  →  every title, ordered by overlap  →  a session picks ~60 to open
-                 →  those abstracts  →  a session picks what the queue can hold
+                 →  those abstracts  →  a few are recommended  →  you choose
 
 Every title is about 17k tokens; sixty abstracts is another 16k. That is the whole cost of
 the change, once a week, and it buys a shortlist nothing was silently cut from.
@@ -30,15 +30,14 @@ the change, once a week, and it buys a shortlist nothing was silently cut from.
 gate, purely so the likely material is at the top of a long list. Nothing is dropped for
 scoring badly, and a session is told to read past the point where the scores go quiet.
 
-**Already-decided papers never appear.** A paper in the queue, read, or rejected is filtered
-out here, so a rejected paper cannot come back — the one queue rule that has to survive any
-change to how papers are chosen.
+**Already-decided papers never appear.** One on the reading list or passed on is filtered out
+here, so a rejected paper cannot come back.
 """
 import json
 import os
 from datetime import datetime, timezone
 
-from . import arxiv, config, rank, status
+from . import arxiv, books, config, rank, status
 
 NAME = "candidates.json"
 
@@ -58,9 +57,10 @@ def fetch(db=None, categories=None, lookback_days=None, log=print):
     prof = arxiv.build_profile(db, log=log)
 
     queue = status.Queue()
+    listed = {books.arxiv_id(b["access"]) for b in books.load()}
     fresh, already = [], 0
     for p in papers:
-        if queue.seen(p["id"]):
+        if queue.seen(p["id"]) or books.arxiv_id(p["id"]) in listed:
             already += 1
             continue
         sc, matched = rank.overlap(f"{p['title']}. {p['abstract']}", prof)
@@ -77,9 +77,6 @@ def fetch(db=None, categories=None, lookback_days=None, log=print):
         "categories": categories or config.categories(),
         "interests": config.interests(),
         "exclude": config.exclude(),
-        "queue_cap": config.i("ELICITER_ARXIV_KEEP"),
-        "queue_waiting": len(queue.active()),
-        "free_slots": max(0, config.i("ELICITER_ARXIV_KEEP") - len(queue.active())),
         "candidates": fresh,
     }
 
@@ -170,37 +167,3 @@ def detail(c):
         c.get("abstract", ""),
         f"<{c.get('url', '')}>",
     ])
-
-
-class InvalidPicks(ValueError):
-    """What a session wrote is not a pick list. The message names the offending entry."""
-
-
-def validate(raw, data):
-    """Session output → the papers to queue, in the order given.
-
-    Refuses an id that is not in the candidate set. That is the check that matters: a
-    hallucinated arxiv id would enter the reading queue as a paper that does not exist, and
-    would sit there looking exactly like a real one.
-    """
-    if not isinstance(raw, list):
-        raise InvalidPicks(f"expected a list of picks, got {type(raw).__name__}")
-    index = by_id(data)
-    out, seen = [], set()
-    for i, item in enumerate(raw, 1):
-        if isinstance(item, str):
-            item = {"id": item}
-        if not isinstance(item, dict):
-            raise InvalidPicks(f"pick {i}: expected an object or an id, got {type(item).__name__}")
-        pid = str(item.get("id") or "").strip()
-        if not pid:
-            raise InvalidPicks(f"pick {i}: id is required")
-        if pid not in index:
-            raise InvalidPicks(
-                f"pick {i}: {pid!r} is not in this sweep's candidates — "
-                "ids must be copied from the candidate list, never composed")
-        if pid in seen:
-            continue
-        seen.add(pid)
-        out.append(dict(index[pid], why=str(item.get("why") or "").strip()))
-    return out

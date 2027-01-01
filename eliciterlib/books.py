@@ -1,15 +1,17 @@
-"""Source — the books you are reading outside arxiv, read through the gate.
+"""Source — your reading list: books, papers and essays in one place, read through the gate.
 
-One `.md` per book in `ELICITER_BOOKS_DIR` (default `books/` at the repo root,
-gitignored). A book gets there one way: you say you want to add it in a session, the
-session asks for what it needs, and `scripts/books.sh add` saves it through
-`bookstore.py` — the one module allowed to write here. This module only reads.
+One `.md` per work in `ELICITER_BOOKS_DIR` (default `books/` at the repo root,
+gitignored; the folder kept its name when papers joined the books on 2027-01-01). A work
+gets there when you choose it: nothing is queued for you. `bookstore.py` is the one module
+allowed to write here. This module only reads.
 
-A file is a short front matter block and then a summary of the book:
+A file is a short front matter block and then a summary of the work:
 
     ---
     title: The Tempest
     author: William Shakespeare
+    kind: book
+    access: owned
     status: finished
     started: 2026-10-02
     finished: 2026-10-09
@@ -20,7 +22,14 @@ A file is a short front matter block and then a summary of the book:
 `started` may be in the future (a planned read); `finished` is optional until you know it.
 **The summary is for sessions, not for you** — it is what lets a session writing prompts or
 pitching tweets connect a book to the rest of your material without having read it. So the
-books card on the Sources tab lists every field except it, and `state/material.json` carries it in full.
+Reading tab lists every field except it, and `state/material.json` carries it in full.
+
+**Everything on the list can be read.** `access` is `owned`, or the address of a copy open on
+the web. A work behind a paywall can be mentioned in a session; it cannot be an entry.
+
+For a paper the text may instead be its abstract, word for word; `holds: abstract` says so.
+That matters to `render.verify`: an abstract is the authors' own words and may be quoted,
+a summary is a session's and may not.
 
 The front matter is `key: value` lines and nothing more, the same as tweets — no YAML
 dependency for six scalars.
@@ -38,7 +47,13 @@ EXTENSION = ".md"
 STATUSES = ("planned", "reading", "finished", "abandoned")
 OPEN = ("planned", "reading")
 
-FIELDS = ("title", "author", "status", "started", "finished", "added")
+KINDS = ("book", "paper", "essay")
+OWNED = "owned"
+HOLDS = ("summary", "abstract")
+
+FIELDS = ("title", "author", "kind", "access", "status", "started", "finished", "added",
+          "why", "holds")
+_ARXIV = re.compile(r"arxiv\.org/(?:abs|pdf|html)/([^\s?#]+?)(?:\.pdf)?/?$", re.I)
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -70,11 +85,26 @@ def parse(raw):
     return meta, body.strip()
 
 
+def arxiv_id(text):
+    """An arxiv address or bare id → the id without its version, which is presentation and
+    not identity; "" for anything else."""
+    text = str(text or "").strip()
+    m = _ARXIV.search(text)
+    got = re.sub(r"v\d+$", "", m.group(1) if m else text)
+    return got if re.fullmatch(r"\d{4}\.\d{4,5}|[a-z\-]+(\.[A-Z]{2})?/\d{7}", got) else ""
+
+
 def _row(name, meta, summary):
+    kind = meta.get("kind") if meta.get("kind") in KINDS else "book"
     return {
         "ref": name,
         "title": meta.get("title") or name[:-len(EXTENSION)].replace("-", " "),
         "author": meta.get("author", ""),
+        "kind": kind,
+        # Entries from before this field were all books on your shelf.
+        "access": meta.get("access") or (OWNED if kind == "book" else ""),
+        "why": meta.get("why", ""),
+        "holds": meta.get("holds") if meta.get("holds") in HOLDS else "summary",
         "status": meta.get("status", "") if meta.get("status") in STATUSES else "",
         "started": meta.get("started", ""),
         "finished": meta.get("finished", ""),
@@ -111,10 +141,12 @@ def load(root=None):
 
 
 def find(ref, root=None):
-    """One book by its filename, with or without `.md`. KeyError if there is none."""
+    """One entry by its filename, with or without `.md`, or by arxiv id, which is how prompts
+    and drafts from before the lists were merged name a paper. KeyError if there is none."""
     ref = (ref or "").strip()
+    aid = arxiv_id(ref)
     want = ref if ref.endswith(EXTENSION) else ref + EXTENSION
     for b in load(root):
-        if b["ref"] == want:
+        if b["ref"] == want or (aid and arxiv_id(b["access"]) == aid):
             return b
-    raise KeyError(f"no book {ref!r} in the reading list")
+    raise KeyError(f"{ref!r} is not on the reading list")

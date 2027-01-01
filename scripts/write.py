@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
-"""Open a writing session in indexia, perceptua or misc, seeded with a prompt.
+"""Open a session to respond to a prompt in, wherever you want to write.
 
-eliciter is read-only over both projects, so the writing happens *there*, in a session that
-has that project's own tools, skills and conventions. This is the handoff: it resolves a
-prompt number, works out which project it belongs to, and starts a Claude Code session in
-that directory with the prompt as the opening context.
+eliciter is read-only over your projects, so the writing happens *there*, in a session with
+that project's own tools, skills and conventions. This is the handoff. A prompt does not
+know where its response belongs, because that depends on what you turn out to say, so the
+place is yours to name; the same prompt can be opened in several.
 
-  scripts/write.sh              # list what is on offer
-  scripts/write.sh 3            # write prompt 3, in whichever project it belongs to
-  scripts/write.sh indexia      # open a session in indexia with no particular prompt
-  scripts/write.sh 3 --print    # show the seed text and the command, launch nothing
-
-The seed text tells the session what to write and where it goes, and says plainly that the
-material was gathered read-only — so the session does the writing and the committing, which
-is the half eliciter deliberately cannot do.
+  scripts/write.sh                 # list what is on offer
+  scripts/write.sh 3               # show prompt 3, and how to open it
+  scripts/write.sh 3 perceptua     # respond to it in a session there
+  scripts/write.sh indexia         # open a session there with no particular prompt
+  scripts/write.sh 3 indexia --print   # show the brief and the command, launch nothing
 """
 import argparse
 import json
@@ -28,12 +25,12 @@ from eliciterlib import config                       # noqa: E402
 
 config.bootstrap()
 
-PROJECT_DIRS = {
+from eliciterlib import render                       # noqa: E402
+
+PLACES = {
     "indexia": lambda: os.environ["ELICITER_INDEXIA_ROOT"],
     # posts live at <repo>/_posts, so the project root is its parent.
     "perceptua": lambda: os.path.dirname(os.path.abspath(config.posts_dir())),
-    # The retired `post` register routed here. Kept so a legacy prompt's brief still
-    # resolves, and so `write.sh misc` opens a session on your dropped writing.
     "misc": lambda: config.misc_dir(),
 }
 
@@ -48,65 +45,39 @@ def load_prompts():
 
 
 def seed_text(p):
-    """What the new session is told. Deliberately a brief, not a draft.
+    """What the new session is told: the presentation itself, and to let you speak first.
 
-    It states the ask, the material it came from, and where the result goes, and stops.
-    eliciter does not write the thing and does not suggest what it should say — that
-    boundary is the point of the project, and it would be odd to hold it everywhere except
-    at the moment of handoff.
-
-    The prompt itself was written by a session that had read the whole corpus; this one has
-    not, so every source is named with its ref and the session is told to go and read them.
-    A prompt that draws on three things is not summarized down to one here.
+    It names no form and makes no suggestion. This session has not read the corpus, so each
+    passage carries its ref and the session is told where to read the rest.
     """
-    lines = [
-        f"I want to write this. It came from eliciter (prompt {p['n']}).",
+    lines = ["I want to respond to these. eliciter set them side by side from what I have "
+             f"been reading and writing (prompt {p['n']}: {p['title']}).", ""]
+    if p.get("passages"):
+        for x in p["passages"]:
+            when = f", {x['date']}" if x.get("date") else ""
+            lines += [*(f"> {ln}".rstrip() for ln in x["text"].splitlines()), "",
+                      f"— **{x['from']}**{when} ({x['source']} · `{x['ref']}`)", ""]
+        if p.get("because"):
+            lines += [p["because"], ""]
+        lines += [f"**{render.question(p)}**", ""]
+    else:                            # a run from before prompts were presentations
+        lines += [f"**{p.get('ask', '')}**", ""]
+        lines += [f"- {s.get('title') or s['ref']} ({s['source']} · `{s['ref']}`)"
+                  for s in p.get("sources") or []] + [""]
+    lines += [
+        "The passages are excerpts. You can read any of them whole: notes are in indexia, "
+        "posts in perceptua/_posts, recordings in audua's output as summary.md, tweets, misc "
+        "and books in eliciter's folders, papers at the address on the reading list.",
         "",
-        f"**{p['ask']}**",
-        "",
-        f"- form: {p['form']} ({p['length']} form)",
-    ]
-    if p.get("because"):
-        lines += [f"- why it surfaced: {p['because']}"]
-    if p.get("commit"):
-        lines += [f"- where it goes: {p['commit']}"]
-
-    sources = p.get("sources") or []
-    if sources:
-        lines += ["", "What it draws on — read these before drafting:", ""]
-        for srec in sources:
-            line = f"- **{srec.get('title') or srec.get('ref')}** " \
-                   f"({srec.get('source', '')} · `{srec.get('ref', '')}`)"
-            if srec.get("why"):
-                line += f" — {srec['why']}"
-            lines += [line]
-        lines += ["",
-                  "You can read any of them from this repo: notes are in indexia, posts in "
-                  "perceptua/_posts, recordings in audua's output as summary.md, papers on "
-                  "arxiv. eliciter reads all of them read-only."]
-
-    if p.get("material"):
-        lines += ["", "The part that prompted it:", "", "```", p["material"].strip(), "```"]
-
-    if p.get("project") == "misc":                    # a legacy `post` prompt
-        lines += [
-            "",
-            "Help me write it here, as a short post for other people to read, and save it "
-            "to the file named above in this folder. Ask me what I actually think before "
-            "drafting — the claim should be mine.",
-        ]
-    else:
-        lines += [
-            "",
-            "Help me write it here. eliciter gathered this read-only and cannot commit "
-            "anything; this project's own tools do that. Ask me what I actually think before "
-            "drafting — the claim should be mine.",
-        ]
+        "Ask me what I say to them, then wait: the response starts in my words. Don't offer "
+        "a claim, and don't propose a form. What I say will show what it wants to be, and it "
+        "may turn out to be more than one thing. When it is ready, save it with this "
+        "project's own tools; eliciter cannot write here."]
     return "\n".join(lines)
 
 
 def launch(project, text, dry):
-    cwd = PROJECT_DIRS[project]()
+    cwd = PLACES[project]()
     if not os.path.isdir(cwd):
         raise SystemExit(f"{project} is not at {cwd} — check .env")
     claude = shutil.which("claude")
@@ -127,12 +98,14 @@ def main():
     p = argparse.ArgumentParser(prog="write", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("target", nargs="?",
-                   help="a prompt number, or a project name (indexia|perceptua|misc)")
+                   help="a prompt number, or a place (indexia|perceptua|misc)")
+    p.add_argument("place", nargs="?", choices=tuple(PLACES),
+                   help="where to respond to that prompt")
     p.add_argument("--print", dest="dry", action="store_true",
                    help="show the brief and the command; launch nothing")
     a = p.parse_args()
 
-    if a.target in PROJECT_DIRS:
+    if a.target in PLACES:
         return launch(a.target, f"I want to do some writing in {a.target}.", a.dry)
 
     prompts = load_prompts()
@@ -142,17 +115,20 @@ def main():
             return 0
         print("on offer:\n")
         for p_ in prompts:
-            print(f"  {p_['n']:>2}. [{p_['length']:<5} {p_['project']:<9}] "
-                  f"{p_['title'][:58]}")
-        print("\nwrite one with:  bash scripts/write.sh <n>")
+            print(f"  {p_['n']:>2}. {p_['title'][:70]}")
+        print(f"\nrespond with:  bash scripts/write.sh <n> <{'|'.join(PLACES)}>")
         return 0
 
     if not a.target.isdigit():
-        raise SystemExit(f"{a.target!r} is neither a prompt number nor a project name")
+        raise SystemExit(f"{a.target!r} is neither a prompt number nor a place")
     match = next((x for x in prompts if x["n"] == int(a.target)), None)
     if match is None:
         raise SystemExit(f"no prompt {a.target} — there are {len(prompts)}")
-    return launch(match["project"], seed_text(match), a.dry)
+    if a.place is None:
+        print(seed_text(match))
+        print(f"\n# respond with:  bash scripts/write.sh {a.target} <{'|'.join(PLACES)}>")
+        return 0
+    return launch(a.place, seed_text(match), a.dry)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
   scripts/prompts.sh render       # state/prompts.json → prompts/latest.md + the dated copy
   scripts/prompts.sh check        # validate only; write nothing
   scripts/prompts.sh show         # what is on offer, one line each
-  scripts/prompts.sh written 3    # you wrote it — it stops being on offer
+  scripts/prompts.sh written 3    # you have responded — it stops being on offer
   scripts/prompts.sh reject 3     # not for you — stays in the run, marked
   scripts/prompts.sh reopen 3     # undo either one
 
@@ -13,9 +13,11 @@ A session writes `state/prompts.json` — a list of prompts, having read
 is derived here, so the numbers in `prompts/latest.md` and the numbers `scripts/write.sh`
 resolves cannot disagree about which prompt is 3.
 
-`check` is the same validation without the write, which is what to run while drafting.
-Everything derivable is derived rather than trusted — `length` and `project` come from the
-register, `n` from position — so a session only has to get right the things only it can.
+`check` is the same validation without the write, which is what to run while drafting. Both
+also hold every passage against `state/material.json` (and, for an older note, indexia
+itself): a passage that is not word for word
+in its source is refused. Re-rendering a run that was already rendered only warns, because
+the material may have been gathered again since.
 
 `written`, `reject` and `reopen` record what you did with a prompt. They are the CLI half of
 the same buttons in the UI, writing the same field in the same file (`eliciterlib/run.py`),
@@ -36,7 +38,7 @@ from eliciterlib import config                                       # noqa: E40
 
 config.bootstrap()
 
-from eliciterlib import render, run                                  # noqa: E402
+from eliciterlib import corpus, material, render, run                # noqa: E402
 
 # The CLI verb → the stored status. `written` rather than `done`: what is recorded is that
 # the writing exists, not that you are finished thinking about it.
@@ -74,6 +76,37 @@ def validated(data):
         raise SystemExit(f"{state_path()}: {e}")
 
 
+def with_older_notes(prompts, m):
+    """The material, plus any indexia note a prompt quotes that the snapshot does not hold.
+    A session finds those with `scripts/notes.sh`, so they are read from the graph here."""
+    notes = m.get("notes") or {}
+    have = {n.get("id") for n in notes.get("recent") or []}
+    have |= {n.get("id") for f in notes.get("flagged") or [] for n in f.get("notes") or []}
+    older = {x["ref"] for p in prompts for x in p["passages"]
+             if x["source"] == "indexia" and x["ref"] not in have}
+    if not older:
+        return m
+    try:
+        found = list(corpus.bodies(corpus.connect(), sorted(older)).values())
+    except (Exception, SystemExit) as e:                             # noqa: BLE001
+        print(f"[prompts] indexia is unreachable, so older notes cannot be checked ({e})",
+              file=sys.stderr)
+        return m
+    return {**m, "notes": {**notes, "recent": [*(notes.get("recent") or []), *found]}}
+
+
+def verified(data, prompts):
+    """Hold the quotations against the material; refuse a fresh run that misquotes."""
+    problems, unchecked = (render.verify(prompts, with_older_notes(prompts, material.load()))
+                           if prompts else ([], []))
+    for line in unchecked:
+        print(f"[prompts] not checked — {line}", file=sys.stderr)
+    if problems and not data.get("generated_at"):      # only `render` writes that field
+        raise SystemExit("\n".join([f"{state_path()}: misquoted or unsourced:", *problems]))
+    for line in problems:
+        print(f"[prompts] warning — {line}", file=sys.stderr)
+
+
 def main():
     p = argparse.ArgumentParser(prog="prompts", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -101,12 +134,17 @@ def main():
         return 0
 
     data = load()
-    prompts = validated(data)
 
     def listing(rows):
         for x in rows:
-            print(f"  {x['n']:>2}. {MARK[run.status_of(x)]} [{x['length']:<5} "
-                  f"{x['project']:<9}] {x['title'][:58]}")
+            print(f"  {x['n']:>2}. {MARK[run.status_of(x)]} {x['title'][:58]} "
+                  f"({', '.join(dict.fromkeys(s['source'] for s in x['sources']))})")
+
+    # Listing needs no validation, so a run written before the shape changed still shows.
+    prompts = (data.get("prompts") or []) if a.action == "show" and data.get("generated_at") \
+        else validated(data)
+    if a.action != "show":
+        verified(data, prompts)
 
     if a.action == "check":
         print(f"[prompts] {len(prompts)} prompt(s), valid")
@@ -124,7 +162,7 @@ def main():
         if decided:
             print(f"\n{len(open_)} still open · {decided} decided "
                   "(`prompts.sh reopen <n>` puts one back)")
-        print("\nwrite one with:  bash scripts/write.sh <n>")
+        print("\nrespond with:  bash scripts/write.sh <n> <indexia|perceptua|misc>")
         return 0
 
     text = render.render(prompts, stats={"gathered_at": data.get("gathered_at", ""),
@@ -135,7 +173,7 @@ def main():
         with open(os.path.join(out, name), "w", encoding="utf-8") as fh:
             fh.write(text)
 
-    # Rewrite the state file in canonical form: numbered, with length and project derived.
+    # Rewrite the state file in canonical form: numbered, with sources derived.
     # `write.sh` reads this rather than the markdown, so it has to be the validated version
     # and not whatever shape the session happened to produce.
     with open(state_path(), "w", encoding="utf-8") as fh:
@@ -144,7 +182,7 @@ def main():
                    "prompts": prompts}, fh, indent=2, ensure_ascii=False)
 
     print(f"[prompts] {len(prompts)} prompt(s) → {os.path.join(out, 'latest.md')}")
-    print("  write one with:  bash scripts/write.sh <n>")
+    print("  respond with:  bash scripts/write.sh <n> <indexia|perceptua|misc>")
     return 0
 
 
