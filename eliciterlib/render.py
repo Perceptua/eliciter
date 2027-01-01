@@ -23,8 +23,9 @@ generated the file and when it is overwritten, then sections. A run that finds n
 import re
 from datetime import datetime, timezone
 
+from . import books
 from .run import status_of
-from .signals import PROMPT_STATUSES, SOURCES
+from .signals import PROMPT_STATUSES, SOURCES, canonical
 
 # What a prompt used to carry when it assigned writing. Refused on sight: each one is a way
 # of telling you what to write, or in what shape, before you have said anything.
@@ -37,8 +38,7 @@ SOURCE_HEADINGS = {
     "misc": "From your other writing — misc",
     "tweets": "From your tweets",
     "audua": "From your recordings — audua",
-    "books": "From your reading — books",
-    "arxiv": "From your reading — arxiv",
+    "reading": "From your reading",
 }
 
 
@@ -52,7 +52,7 @@ def _clean_sources(raw):
     for item in raw or []:
         if not isinstance(item, dict):
             continue
-        src = str(item.get("source") or "").strip()
+        src = canonical(str(item.get("source") or "").strip())
         ref = str(item.get("ref") or "").strip()
         if not src or (src, ref) in seen:
             continue
@@ -96,6 +96,7 @@ def _passages(raw, where):
         if not isinstance(x, dict):
             raise InvalidPrompts(f"{at}: expected an object, got {type(x).__name__}")
         row = {k: str(x.get(k) or "").strip() for k in ("source", "ref", "from", "date", "text")}
+        row["source"] = canonical(row["source"])
         for k in ("source", "ref", "from", "text"):
             if not row[k]:
                 raise InvalidPrompts(f"{at}: `{k}` is required")
@@ -157,8 +158,8 @@ def _squash(text):
 def _quotable(material):
     """{(source, ref): text} — everything in the snapshot a passage may be quoted from.
 
-    Unread papers are absent on purpose: a prompt shows you what you have read. So is a
-    book's summary, which a session wrote and is nobody's passage.
+    The reading list is not here: `verify` handles it, since what an entry holds may be an
+    abstract, which can be quoted, or a session's summary, which is nobody's passage.
     """
     out = {}
     notes = material.get("notes") or {}
@@ -172,8 +173,6 @@ def _quotable(material):
             out[src, m.get("ref")] = m.get("text")
     for s in material.get("sessions") or []:
         out["audua", s.get("ref")] = s.get("text") or s.get("intro")
-    for p in (material.get("papers") or {}).get("read") or []:
-        out["arxiv", p.get("ref")] = p.get("text")
     return {k: _squash(v) for k, v in out.items()}
 
 
@@ -198,21 +197,30 @@ def verify(prompts, material):
     cannot settle. Both are lists of sentences; an empty `problems` means every quotation
     that could be checked is exact."""
     have = _quotable(material)
-    summaries = {b.get("ref"): _squash(b.get("text")) for b in material.get("books") or []}
+    listed = {}
+    for b in material.get("reading") or []:
+        listed[b.get("ref")] = b
+        if books.arxiv_id(b.get("access")):
+            listed[books.arxiv_id(b["access"])] = b
     problems, unchecked = [], []
     for p in prompts:
         for j, x in enumerate(p["passages"], 1):
             at = f"prompt {p['n']}, passage {j} ({x['source']} · {x['ref']})"
-            if x["source"] == "books":
-                if x["ref"] not in summaries:
-                    problems.append(f"{at}: no such book in the material")
-                elif _quotes(x["text"], summaries[x["ref"]]):
-                    problems.append(f"{at}: that is the summary a session wrote, not the book")
+            if x["source"] == "reading":
+                b = listed.get(x["ref"]) or listed.get(books.arxiv_id(x["ref"]) or None)
+                if b is None:
+                    problems.append(f"{at}: not on the reading list")
+                elif b.get("status") == "planned":
+                    problems.append(f"{at}: not read yet — a prompt shows again what has been")
+                elif _quotes(x["text"], _squash(b.get("text"))):
+                    if b.get("holds") != "abstract":
+                        problems.append(f"{at}: that is the summary a session wrote, "
+                                        "not the work itself")
                 else:
-                    unchecked.append(f"{at}: the book's text is not in the material — "
-                                     "check it against the book itself")
+                    unchecked.append(f"{at}: its full text is not in the material — check it "
+                                     "against the work itself")
             elif (x["source"], x["ref"]) not in have:
-                problems.append(f"{at}: no such item in the material (or a paper not yet read)")
+                problems.append(f"{at}: no such item in the material")
             elif not _quotes(x["text"], have[x["source"], x["ref"]]):
                 problems.append(f"{at}: not word for word in the source")
     return problems, unchecked

@@ -18,13 +18,11 @@ in a Claude session that has read the material. Nothing here scores, ranks by th
 proposes an ask.
 
 Term overlap did not disappear from the project; it moved back to the one job it was
-always good at. `rank.py` still decides which of ~300 swept abstracts reach the reading
-queue and which post is nearest to current reading, because those are shortlists over
-material nobody has read yet, and a cheap explicit filter beats no filter. It just no
-longer decides what you should write.
+always good at. `rank.py` still orders papers nobody has read yet, and says which post is
+nearest to current reading. It just no longer decides what you should write.
 
 **Read-only, like everything else here.** Every read goes through `corpus`, `posts`, `misc`,
-`tweets`, `audua` and `status`, which go through `readonly.py`. The only thing this writes is
+`tweets`, `audua` and `books`, which go through `readonly.py`. The only thing this writes is
 `state/material.json`, which is eliciter's own scratch.
 
 `state/material.json` is a **snapshot, not a record**: overwritten on every run, with the
@@ -39,7 +37,7 @@ import json
 import os
 from datetime import datetime, timezone
 
-from . import arxiv, audua, books, config, corpus, misc, posts, run, status, tweets, voice
+from . import arxiv, audua, books, config, corpus, misc, posts, run, tweets, voice
 
 NAME = "material.json"
 
@@ -153,7 +151,6 @@ def _dormant_topics(data):
         return []
 
     notes = data.get("notes") or {}
-    papers = data.get("papers") or {}
     since = []                                  # (date, entry) for everything dated
     for n in notes.get("recent") or []:
         since.append((n.get("created_at") or "",
@@ -167,14 +164,11 @@ def _dormant_topics(data):
         since.append((t.get("date") or "", {"source": "tweets", "ref": t.get("ref"),
                                             "title": (t.get("text") or "")[:80],
                                             "kind": "tweet"}))
-    for b in data.get("books") or []:
+    for b in data.get("reading") or []:
         if b.get("finished") or b.get("status") == "reading":
             since.append((b.get("finished") or b.get("started") or "",
-                          {"source": "books", "ref": b.get("ref"), "title": b.get("title"),
+                          {"source": "reading", "ref": b.get("ref"), "title": b.get("title"),
                            "kind": "reading"}))
-    for p in papers.get("read") or []:
-        since.append((p.get("read_on") or "", {"source": "arxiv", "ref": p.get("ref"),
-                                               "title": p.get("title"), "kind": "reading"}))
 
     def norm(d):          # "2026-10-22 21:32:21.188", "2026-10-22T…", "2026-10-22" → sortable
         return str(d).replace(" ", "T")[:19]
@@ -237,8 +231,8 @@ def _signal_dicts(signals):
     return out
 
 
-def gather(log=print, want_papers=True, want_graph=True, want_posts=True, want_misc=True,
-           want_audua=True, want_tweets=True, want_books=True):
+def gather(log=print, want_graph=True, want_posts=True, want_misc=True,
+           want_audua=True, want_tweets=True, want_reading=True):
     """Read every source and return the material, plus a note of what failed.
 
     A source that is unreachable is recorded in `unavailable` and skipped rather than
@@ -330,16 +324,18 @@ def gather(log=print, want_papers=True, want_graph=True, want_posts=True, want_m
         out["previous_tweets"] = _tweet_history()
         out["tweet_lessons"] = _tweet_lessons()
 
-    # Your reading outside arxiv. Every book goes in with its summary — the summary exists
-    # for exactly this reader: a session that has not read the book and needs to know what
-    # it is before connecting it to anything. Order is the books card's: newest read first.
-    # Sample books (`scripts/books.sh demo`) are left out: they are for trying the tab, and
-    # a session should never pitch a prompt from a play the user did not read.
-    if want_books:
-        attempt("books", lambda: [
-            {"ref": b["ref"], "title": b["title"], "author": b["author"],
+    # The reading list. Every entry goes in with its text — a summary exists for exactly this
+    # reader: a session that has not read the book and needs to know what it is before
+    # connecting it to anything. `holds` says whether that text is a session's summary or the
+    # paper's own abstract, since only the second may be quoted. Newest read first. What is
+    # `planned` is context on where attention is going, not prompt material.
+    # Samples (`scripts/reading.sh demo`) are left out: a session should never pitch a prompt
+    # from a play the user did not read.
+    if want_reading:
+        attempt("reading", lambda: [
+            {"ref": b["ref"], "kind": b["kind"], "title": b["title"], "author": b["author"],
              "status": b["status"], "started": b["started"], "finished": b["finished"],
-             "text": b["summary"]}
+             "access": b["access"], "holds": b["holds"], "text": b["summary"]}
             for b in books.load() if not b["demo"]], [])
 
     if want_audua:
@@ -362,30 +358,6 @@ def gather(log=print, want_papers=True, want_graph=True, want_posts=True, want_m
                 rows.append(row)
             return rows
         attempt("sessions", _audua, [])
-
-    if want_papers:
-        def _papers():
-            q = status.Queue()
-            return {
-                "read": [{"ref": p.get("id"), "title": p.get("title", ""),
-                          "authors": p.get("authors") or [],
-                          "published": p.get("published", ""),
-                          "read_on": (p.get("changed_at") or "")[:10],
-                          "url": p.get("url", ""),
-                          "matched": p.get("matched") or [],
-                          "text": p.get("abstract", "")}
-                         for p in sorted(q.by_status("read"),
-                                         key=lambda p: p.get("changed_at") or "",
-                                         reverse=True)],
-                # Unread papers are not prompt material — a prompt shows you again what you
-                # have read, and you have not read these. They
-                # are here as context: what you are about to read says something about what
-                # you are currently thinking about.
-                "waiting": [{"ref": p.get("id"), "title": p.get("title", ""),
-                             "matched": p.get("matched") or []}
-                            for p in q.active()],
-            }
-        attempt("papers", _papers, {"read": [], "waiting": []})
 
     if want_tweets and isinstance(out.get("previous_tweets"), dict):
         out["previous_tweets"]["dormant"] = _dormant_topics(out)
@@ -420,7 +392,7 @@ def load():
 def summarize(data):
     """One line per source: what a gather actually found. For the CLI and doctor."""
     notes = data.get("notes") or {}
-    papers = data.get("papers") or {}
+    reading = data.get("reading") or []
     return {
         "flagged notes": len(notes.get("flagged") or []),
         "recent notes": len(notes.get("recent") or []),
@@ -431,7 +403,6 @@ def summarize(data):
         "sessions": len(data.get("sessions") or []),
         "recent sessions": sum(1 for s in (data.get("sessions") or [])
                                if s.get("recent")),
-        "books": len(data.get("books") or []),
-        "papers read": len(papers.get("read") or []),
-        "papers waiting": len(papers.get("waiting") or []),
+        "read or reading": sum(1 for b in reading if b.get("status") != "planned"),
+        "to read": sum(1 for b in reading if b.get("status") == "planned"),
     }

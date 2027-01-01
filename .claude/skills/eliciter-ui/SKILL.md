@@ -1,6 +1,6 @@
 ---
 name: eliciter-ui
-description: Serve and use eliciter's local web UI — the reading queue with status, the writing prompts with their sources, the tweet drafts and voice profile, ad-hoc arxiv search, and the handoff to a writing session. Use when the user asks to open/start/serve the eliciter UI, wants a visual or browser view of their queue or prompts, or asks to search arxiv for a specific paper and add it to the queue.
+description: Serve and use eliciter's local web UI — the reading list with status, the writing prompts with their sources, the tweet drafts and voice profile, ad-hoc arxiv search, and the handoff to a writing session. Use when the user asks to open/start/serve the eliciter UI, wants a visual or browser view of their reading list or prompts, or asks to search arxiv for a specific paper and add it to the reading list.
 ---
 
 # The local UI
@@ -31,7 +31,7 @@ project. Loopback only by default.
 `~/.eliciter/ui.log`. Use it freely — **do not** launch the foreground `run` as a background
 job of your own and walk away from it.
 
-A backgrounded UI does **not** go stale: every request re-reads `state/papers.json` and
+A backgrounded UI does **not** go stale: every request re-reads `books/` and
 `state/prompts.json` off disk, and the page polls `/api/state` on an interval and on
 refocus. A sweep or elicit run from the CLI shows up in an open tab without a reload.
 
@@ -68,7 +68,7 @@ not predictable by the wrapper.
 
 ## Five tabs, in two groups
 
-**Outputs** — the tabs where something new can come out (a prompt, a tweet, a queued paper):
+**Outputs** — the tabs where something new can come out (a prompt, a tweet, something to read):
 
 - **Prompts** — each one sets passages from the user's reading and writing side by side, in full,
   and asks what they say to them. "read it whole" opens a passage's source in the reader;
@@ -90,22 +90,20 @@ not predictable by the wrapper.
   **↺ Back on offer** work as on Prompts. The run bar shows when the voice profile was
   built, flags it **stale** when tweets have changed since, and opens `state/voice.md`.
   The CLI twin is `scripts/tweets.sh show|revise|posted|stats|reject|reopen`.
-- **Queue** — unread papers, with score and the terms that matched. ✓ Read / ✗ Reject.
-  Marking one read is also what makes it eligible for a writing prompt.
-- **Search** — ad-hoc arxiv results, with "+ Add to queue".
+- **Reading** — the reading list: books, papers and essays, as reading now, to read and done.
+  "Read it" opens an entry's open copy. Start, Finished and "Not for me" record what the user
+  did, dated today; other dates and corrections are the `reading-list` skill's. Nothing
+  arrives here unless the user chose it.
+- **Search** — ad-hoc arxiv results, with "+ Add to reading list".
 
 **Inputs** — one tab, on the right of the nav:
 
-- **Sources** — everything eliciter reads, one card per kind: indexia notes, perceptua
-  posts, misc dropped writing, tweets, books (the reading list), audua recordings, and
-  arxiv decided papers (read and rejected). The tab opens with **every card collapsed**;
-  expanding one fetches its newest ten from `/api/sources?kind=…`, and **Load 10 more**
-  pages on. Every row opens in the reader. Books show title, author, status and dates —
-  every field but the summary, which is written for sessions (the reader shows it). Decided
-  papers keep **↺ Back to queue** (this replaced the old Decided tab). Books are added and
-  updated in a session (the `reading-list` skill, `scripts/books.sh`), not on the page.
+- **Sources** — the other things eliciter reads, one card per kind: indexia notes, perceptua
+  posts, misc dropped writing, tweets and audua recordings. The tab opens with **every card
+  collapsed**; expanding one fetches its newest ten from `/api/sources?kind=…`, and **Load 10
+  more** pages on. Every row opens in the reader.
 
-The header runs the two deterministic operations: **Sweep arxiv** and a search box.
+The header holds the arxiv search box.
 
 **There is no "Elicit prompts" button, deliberately.** Prompts are written by a Claude
 session that has read `state/material.json` (the `elicit-writing` skill) — a browser cannot
@@ -135,20 +133,12 @@ folding that into the poll would do it three times a minute for a card that may 
 opened. If you add to the page, keep that
 split — fetch source material on demand.
 
-## Search vs sweep
+## The Search tab finds a paper you have in mind
 
-They answer different questions and behave differently:
-
-| | sweep | search |
-|---|---|---|
-| question | what came out this week in my categories | find me *that* paper |
-| interest profile | orders the candidates; a session picks | **not applied** |
-| date window | `ELICITER_ARXIV_LOOKBACK_DAYS` | none |
-| queue cap | respected; tops up to `ELICITER_ARXIV_KEEP` | **bypassed** — a manual add is a decision |
-
-So search is how the user gets a paper the profile would have filtered out, or re-adds one
-they rejected. Plain words are wrapped in `all:`; a query using an arxiv field prefix
-(`ti:`, `au:`, `abs:`, `cat:`) is passed through untouched.
+It asks arxiv only, with no date window and no interest profile. Finding reading **on a topic**
+is a session's job: the `find-reading` skill searches more widely, reads what it finds and
+recommends. Plain words are wrapped in `all:`; a query using an arxiv field prefix (`ti:`,
+`au:`, `abs:`, `cat:`) is passed through untouched.
 
 ## Session spawning is a copy, not a click
 
@@ -178,8 +168,8 @@ login. See the tradeoff spelled out in `eliciterlib/webui.py`.
 
 The UI calls `corpus.connect()` like everything else — it reads indexia and cannot write to
 it, and `scripts/test.sh` scans `webui.py` along with every other module to prove it. What
-it writes is eliciter's own state — the reading queue, decisions on prompts and tweet drafts
-— plus `tweets/`: marking a card posted saves the posted text, and posting or rejecting a
+it writes is eliciter's own state — decisions on prompts and tweet drafts
+— plus `books/`, through `bookstore.py`, and `tweets/`: marking a card posted saves the posted text, and posting or rejecting a
 draft keeps `tweets/drafts/` in step, all through `tweetstore.py`, the single sanctioned
 writer there (`POST /api/tweet`, which needs
 `X-Eliciter: 1` like every other POST).

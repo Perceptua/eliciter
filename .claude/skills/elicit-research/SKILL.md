@@ -35,15 +35,14 @@ a passage's note) or `--text <words>`.
 
 Use WebSearch / WebFetch — eliciter has no research tool of its own here.
 
-- **If the prompt's source is a paper** (`ref` is an arxiv id), fetch
-  `https://arxiv.org/abs/<id>` for the abstract and its own reference list before searching
-  further afield.
+- **If the prompt's source is on the reading list** (`reading`), `bash scripts/reading.sh show
+  <ref>` gives its address. Read it, and its own reference list, before searching further
+  afield.
 - **If the user needs sources for a claim**, search normally and hand back what you find
   with enough context to judge relevance — title, venue/date, the specific claim it
   supports. Don't just list links.
-- If a search turns up a paper worth reading later rather than citing now, that belongs in
-  the reading queue, not stapled to this prompt — point the user at the UI's Search tab
-  (`eliciter-ui` skill) rather than trying to add it yourself; there's no CLI path for it.
+- If a search turns up something worth reading later rather than citing now, offer to put it on
+  their reading list (the `reading-list` skill); it has to be open to read.
 
 ## Handing off
 

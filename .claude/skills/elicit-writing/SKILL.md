@@ -1,6 +1,6 @@
 ---
 name: elicit-writing
-description: Read the user's gathered source material and present connected passages from their reading and writing back to them, numbered, for their response. Use when the user asks what they should write, wants prompts or elicitations, asks to respond to a paper, a recorded run, or their own earlier work, or wants to open a session to respond to a prompt in indexia or perceptua. For managing which papers are queued use the reading-queue skill. For tweets or anything short to post, use elicit-tweets.
+description: Read the user's gathered source material and present connected passages from their reading and writing back to them, numbered, for their response. Use when the user asks what they should write, wants prompts or elicitations, asks to respond to a paper, a recorded run, or their own earlier work, or wants to open a session to respond to a prompt in indexia or perceptua. For finding something to read use the find-reading skill. For tweets or anything short to post, use elicit-tweets.
 ---
 
 # Eliciting writing
@@ -72,9 +72,7 @@ would mean judging Friday against a corpus that has moved.
 | `tweets` | their tweets, full text, with `likes`. Their own finished writing, citable like a post (`source: "tweets"`, ref = filename). Prompts here never draft a tweet — that is the Tweets tab. `voice`, `previous_tweets` belong to `elicit-tweets`; ignore them. |
 | `misc` | **every** file dropped in the gitignored `misc/` folder, full text — loose `.txt`/`.md` fragments, plus markdown made from scanned handwritten pages by the `scan-misc` skill. No scoring, no shortlist: the folder stays small on purpose, so everything in it is in play. |
 | `sessions` | audua run recordings. Ones recorded in the last 30 days (`recent: true`) carry the whole `summary.md` and may be presented. The summary is a session's account of the run, so attribute it as one ("Summary of your run") except where it quotes the user; older ones carry `intro` only, as context. |
-| `papers.read` | papers marked read, with abstracts. **Only these may be presented.** A passage the user noted down from a paper says more than its abstract. |
-| `books` | their reading list outside arxiv (the `reading-list` skill adds to it), newest read first: `title`, `author`, `status` (`planned`/`reading`/`finished`/`abandoned`), `started`, `finished`, and `text` — a summary a session wrote of what the book is, not anything the user said about it. **Never present the summary**; `check` refuses it. Use a note the user took from the book, or words from the book itself that you have fetched and checked. |
-| `papers.waiting` | the unread queue — context on where their attention is going, not prompt material. |
+| `reading` | their reading list, newest read first: `title`, `author`, `kind` (`book`/`paper`/`essay`), `status`, `started`, `finished`, `access` (`owned`, or where it opens), and `text`. `holds` says what `text` is: a paper's own `abstract`, which may be quoted, or a `summary` a session wrote, which **never** may; `check` refuses it. `planned` entries are context on where their attention is going, not prompt material. A note the user took from a work says more than its abstract; you may also use words from the work itself that you have fetched and checked. |
 | `interests` / `exclude` | what they have said they care about, independent of what they have written. |
 | `previous_prompts` | **what you presented last time, and what became of it.** Because nothing regenerates on a schedule, a standing run may be days old. Each carries a `status`: `open` (undecided), `written` (they have responded), `rejected` (they turned it down; see below). |
 
@@ -124,7 +122,7 @@ rearranged, unless something genuinely new has landed on it, and then that leads
 **And say so when there is nothing.** Two good presentations beat five thin ones, and "nothing
 calls to be seen again" is a real answer.
 
-Papers are presented only once marked read, never from `papers.waiting`. Recordings are
+Reading is presented once begun or finished, never while `planned`. Recordings are
 eligible for 30 days, run after run.
 
 ## Saying nothing about them
@@ -165,8 +163,8 @@ Write `state/prompts.json`. Order is preserved exactly, of prompts and of passag
 }
 ```
 
-- `source` is one of `indexia`, `perceptua`, `misc`, `tweets`, `audua`, `books`, `arxiv`.
-  `ref` is the note id, filename, audua stem or arxiv id, as it appears in the material
+- `source` is one of `indexia`, `perceptua`, `misc`, `tweets`, `audua`, `reading`.
+  `ref` is the note id, filename or audua stem, as it appears in the material
   or in `notes.sh`.
 - `from` says **whose words** these are: the author and work, or "You". Get this right: most
   note bodies are quotations.

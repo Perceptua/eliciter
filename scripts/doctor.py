@@ -101,15 +101,18 @@ def c_tweets():
     return OK, f"{len(items)} tweet(s), latest {items[0]['date'].date()} · {state} (read-only)"
 
 
-def c_books():
+def c_reading():
     from eliciterlib import books
     items = books.load()
     if not items:
-        return MEH, (f"{config.books_dir()} — empty; ask a session to add a book, or "
-                     "scripts/books.sh demo for samples")
-    demo = sum(1 for b in items if b["demo"])
-    return OK, (f"{len(items)} book(s)" + (f", {demo} of them demo samples" if demo else "")
-                + " (read-only but for bookstore.py)")
+        return MEH, (f"{config.books_dir()} — empty; ask a session to add something, or "
+                     "scripts/reading.sh demo for samples")
+    n = lambda *st: sum(1 for b in items if b["status"] in st)
+    stuck = [b["title"] for b in items if not b["access"]]
+    if stuck:
+        return MEH, f"{len(stuck)} with no `access`, so no way to read them: {stuck[0]} …"
+    return OK, (f"{n('reading')} under way, {n('planned')} to read, "
+                f"{n('finished', 'abandoned')} done (read-only but for bookstore.py)")
 
 
 def c_audua():
@@ -129,15 +132,6 @@ def c_profile():
         return BAD, "empty — seed the profile: scripts/interests.sh init"
     top = ", ".join(w for w, _ in sorted(prof.items(), key=lambda kv: -kv[1])[:5])
     return OK, f"{len(prof)} term(s), {len(prof.stated)} stated; heaviest: {top}"
-
-
-def c_queue():
-    from eliciterlib import status
-    q = status.Queue()
-    if not q.papers:
-        return MEH, "empty — run scripts/sweep.sh fetch, then ask a session to pick"
-    return OK, (f"{len(q.active())} waiting, {len(q.by_status('read'))} read, "
-                f"{len(q.by_status('rejected'))} rejected")
 
 
 def c_material():
@@ -178,9 +172,7 @@ def c_material():
 def c_candidates():
     """Is there an unpicked sweep sitting there?
 
-    A sweep is two steps now — fetch, then a session picks — so it is possible to leave a
-    week fetched and unread, which looks from the queue exactly like not having swept.
-    Never a fault: no candidates at all is the normal resting state between weeks.
+    Never a fault: no candidates at all is the normal state, since a sweep is run on request.
     """
     from eliciterlib import candidates
     try:
@@ -189,7 +181,7 @@ def c_candidates():
         return OK, "none held — sweep with scripts/sweep.sh fetch"
     when = (data.get("generated_at") or "")[:16].replace("T", " ")
     return OK, (f"{len(data.get('candidates') or [])} held from {data.get('swept')} swept "
-                f"({when}Z) · {data.get('free_slots')} free queue slot(s)")
+                f"({when}Z)")
 
 
 def c_arxiv():
@@ -219,9 +211,9 @@ def main():
     checks = [("config", c_config), ("indexia graph", c_graph),
               ("read-only gate", c_gate), ("indexia moves", c_moves),
               ("perceptua posts", c_posts), ("misc folder", c_misc),
-              ("tweets", c_tweets), ("books", c_books),
+              ("tweets", c_tweets), ("reading list", c_reading),
               ("audua sessions", c_audua),
-              ("interest profile", c_profile), ("reading queue", c_queue),
+              ("interest profile", c_profile),
               ("material", c_material), ("sweep candidates", c_candidates)]
     if not a.no_network:
         checks.append(("arxiv", c_arxiv))

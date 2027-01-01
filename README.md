@@ -2,10 +2,10 @@
 
 Shows you again what you've been reading and writing, and asks what you say to it.
 
-It replaces the weekly Claude Desktop arxiv task with a local sweep, keeps a **reading
-queue** of a few papers (`ELICITER_ARXIV_KEEP`, default 3) whose status you control, and turns that queue — together
-with your indexia notes, perceptua posts, misc dropped writing, your tweets, and audua run
-recordings — into numbered prompts: connected passages, quoted and set side by side, for you
+It keeps one **reading list** of books, papers and essays, finds you more to read on a topic
+when you ask, and turns what you have read, together with your indexia notes, perceptua posts,
+misc dropped writing, your tweets, and audua run recordings, into numbered prompts:
+connected passages, quoted and set side by side, for you
 to answer. **A script gathers; a Claude session judges.** Ask for
 prompts and everything the sources have to say is collected into one file, then read and
 turned into prompts by a session — not by a rule. Nothing runs on a schedule, so a run of
@@ -16,26 +16,26 @@ one, it opens a session in whichever project you name.
 reading and writing, you write the tweet together, and each one you call finished waits on
 the Tweets tab until you post it. See [Tweets](#6-tweets-composed-in-conversation).
 
-**Books** — what you read outside arxiv — are added the same way: say you want to add one,
-and a session asks for what it needs. See [Books](#7-books-your-reading-outside-arxiv).
+**Reading** is found the same way: name a topic, and a session searches, reads what it finds,
+and recommends three to five things you can actually open. See
+[Finding something to read](#1-find-something-to-read-on-a-topic).
 
 It **cannot write to indexia, perceptua, audua, or misc**. That is enforced by code and by
 tests, not by convention. `tweets/` has exactly one writer, for two acts you take: importing
 your archive, and saying you posted something; `books/` has one too, for adding and
-updating a book. See [Read-only, structurally](#read-only-structurally).
+updating an entry. See [Read-only, structurally](#read-only-structurally).
 
 ```bash
 make ui        # the local UI in the foreground at http://127.0.0.1:8473
 make ui-up     # same, detached in the background          (make ui-down to stop)
 make doctor    # every source readable and read-only; is the material fresh?
-make sweep     # sweep arxiv               → state/candidates.json (~90s, weekly)
-make queue     # what is waiting to be read
+make reading   # your reading list: under way, to read, done
+make sweep     # recent arxiv papers       → state/candidates.json (~90s, when you want it)
 make gather    # read every source            → state/material.json  (the skill does this)
 make prompts   # render what a session wrote  → prompts/latest.md
 make write     # list prompts; then scripts/write.sh <n> <place>
 make tweets    # your finalized tweet drafts, and the topics pitched lately
 make import-tweets  # newest X archive in tweets/archives/ → tweets/  (or ARCHIVE=path)
-make books     # your reading list outside arxiv, newest read first
 make interests # the interest profile: categories, interests, excludes, last tuned
 make test      # the read-only gate, and every route still answers
 ```
@@ -56,10 +56,10 @@ bash scripts/ui.sh status
 Five tabs in two groups. **Outputs** are where something new can come out of eliciter:
 **Prompts** (the passages in full, one click to open any source whole, and ✓/✗ to say you
 have responded or that it is not for you), **Tweets** (tweets you finalized in a session, with a character count, copy,
-and "Posted this" to save what you sent), **Queue** (unread, with the terms that
-matched, one click to read/reject), and **Search** (ad-hoc arxiv, one click to add).
-**Inputs** is one tab, **Sources**: everything eliciter reads, one card per kind — notes,
-posts, misc, tweets, books, recordings, and decided papers (read and rejected, with undo).
+and "Posted this" to save what you sent), **Reading** (your list: reading now, to read, done,
+each with a link to read it unless you own it), and **Search** (ad-hoc arxiv, one click to add).
+**Inputs** is one tab, **Sources**: the other things eliciter reads, one card per kind — notes,
+posts, misc, tweets and recordings.
 It opens with every card collapsed; expanding one shows its newest ten, with "Load 10
 more", and every row opens in the reader. The header holds the arxiv search.
 
@@ -80,10 +80,10 @@ the tailnet becomes the trust boundary instead, with still no login. See the tra
 out in `eliciterlib/webui.py`.
 
 **Backgroundable, and kept fresh rather than cached.** Every request re-reads
-`state/papers.json` and `state/prompts.json` off disk — nothing is held in memory between
+`books/` and `state/prompts.json` off disk — nothing is held in memory between
 requests — and the page itself polls `/api/state` on an interval and on refocus. So `make
-ui-up` and forgetting about the tab does not mean looking at a stale queue: a sweep or elicit
-run from the CLI (or cron) shows up in the browser without a manual reload.
+ui-up` and forgetting about the tab does not mean looking at a stale list: something added
+from the CLI shows up in the browser without a manual reload.
 
 Two cheap protections against a hostile page in your own browser: the **Host header** must
 be localhost (defeating DNS rebinding, where an attacker's domain resolves to 127.0.0.1 so
@@ -100,83 +100,66 @@ else, and `make test` scans `webui.py` to prove it.
 
 ---
 
-## The seven operations
+## The six operations
 
-### 1. Replace the weekly arxiv digest, and read the whole week
+### 1. Find something to read on a topic
 
-`scripts/sweep.sh fetch` pulls everything submitted to the profile's categories over the
-lookback window — **on a real week, 1160 papers** — and writes them to
-`state/candidates.json`. Then a session reads them and chooses. No GPU, works with the
-indexia container down, about ninety seconds of network.
+You bring the topic, usually while reading something. A session (the `find-reading` skill)
+searches arxiv, philosophy archives, open journals, archive.org and the wider web, opens the
+best of what it finds, and recommends **three to five** things, one marked as the place to
+start, each with a passage that bears on your question.
 
-The old Claude Desktop task can be turned off; nothing here depends on it. Its output lived
-in a claude.ai conversation, which nothing on this machine could read — that is why this
-exists.
+**The topic decides what counts; your interests decide the order.** The filter is the
+interest profile, your recent notes, the books you have under way, and what you turned down.
+Something essential but outside your interests is still shown, and marked that way.
 
-**The ranking used to choose, and it chose badly.** Every abstract was scored against the
-interest profile, anything matching no *stated* interest was dropped, and the top ten were
-queued. Measured on one week: 1160 swept, **642 dropped without a human seeing a word**, and
-the survivors were mostly LLM-agent papers, because `agent` is the heaviest term in the
-profile and cs.AI says it constantly. The exclude list was an arms race against that, and
-it was being lost slowly. Two different failures — one of recall, one of precision — and
-neither is fixable by tuning a bag of words.
+**Everything recommended can be read.** You own it, or it opens on the web in full. A
+paywalled work that matters may be named in passing; it never goes on the list.
 
-Both dissolve with a reader in the middle, so the funnel is now two passes:
-
-```
-  ~1160 swept  →  sweep.sh titles   every title, grouped     (~17k tokens)
-               →  sweep.sh show …   the ~40 worth opening    (~300 tokens each)
-               →  state/picks.json  →  sweep.sh accept  →  the queue
-```
-
-**Nothing is dropped for scoring badly.** Term overlap survives as the *ordering* of a long
-list — `rank.overlap`, the same profile without the gate — so likely material is near the
-top and a 0.00 still appears. That matters: on the first week under this design a Trefethen
-essay on the Millennium Problems scored exactly 0.00, and the old gate would have deleted it
-unseen.
-
-The titles are **grouped by category, your configured ones first, smallest group first**,
-which is the part that makes 1160 readable. math.HO ran to 3 papers that week,
-physics.hist-ph 4, q-bio.NC 5, nlin.AO 5 — the specialised venues, short enough to read
-exhaustively and where the foundations-of-mathematics and basal-cognition material actually
-is. cs.AI (288) and cs.LG (330) are the firehose; `--top 40` caps them.
-
-Each queued paper then carries a **`why`** — one line on why this paper and not the other
-four hundred — shown in bold on its card in the Queue tab (and under it in `papers.sh`). The overlap score rides
-underneath as provenance. Before, the score *was* the reason, which is what made the queue
-hard to trust.
-
-### 2. A capped queue, with status you control
-
-The reading queue is not a fresh list each week. It is a **queue that persists**, capped at
-`ELICITER_ARXIV_KEEP` (default 3; your `.env` may set another), and a sweep tops it up rather than replacing it.
-
-| status | meaning |
-|---|---|
-| `unread` | waiting. This is what the Queue tab shows — what to read next. |
-| `read` | you read it. Leaves the queue, freeing a slot, and **this is what prompts come from**. |
-| `rejected` | not for you. Leaves the queue and **is never offered again**. |
-
-Reading and writing are separate stages. A prompt shows you again what you have read, so
-marking a paper read is what makes it eligible. Read papers are listed most-recently-read
-first.
+Until 2027-01-01 this ran the other way: a weekly arxiv sweep looked for papers that matched
+your interests and topped up a capped queue. Interesting abstracts turned out not to be the
+reading that fed the writing, and the queue sat. The sweep is still here for when you want
+it, "anything recent on this?" or "anything riveting in the history of maths lately?":
 
 ```bash
-bash scripts/papers.sh                    # what is waiting
-bash scripts/papers.sh list --all         # including read and rejected
-bash scripts/papers.sh read 2608.24545    # or by queue position: read 3
-bash scripts/papers.sh reject 3
-bash scripts/papers.sh reset 2608.24545
+bash scripts/sweep.sh fetch --lookback 90 --categories math.HO,physics.hist-ph
+bash scripts/sweep.sh titles              # every title, small categories first
+bash scripts/sweep.sh show <id> …         # abstracts
+bash scripts/sweep.sh save <id> --why "…" # onto the reading list
+bash scripts/sweep.sh pass <id> …         # never offered again
 ```
 
-**Ad-hoc search** is the counterpart to the sweep, in the UI's Search tab. The sweep answers
-"what came out this week in my categories"; search answers "find me *that* paper" — so it
-applies no date window and bypasses the queue cap, because a paper you went and found is a
-decision rather than a suggestion. It is also how you re-add something
-you rejected.
+**A sweep drops nothing for scoring badly.** An earlier version scored every abstract and cut
+what matched no stated interest: on one real week 642 of 1160 papers went unseen, and the
+survivors were mostly LLM-agent papers. Term overlap now only orders the titles, which are
+grouped by category, smallest first, because the small venues are where the
+foundations-of-mathematics and basal-cognition papers are.
 
-Papers resolve by arxiv id, unique prefix, or queue position — and by *version-stripped* id,
-so a paper you rejected does not come back next week as `v2`. State is `state/papers.json`.
+### 2. One reading list
+
+Books, papers and essays, in one place, and only what you chose. Say what you are reading,
+have finished or want to read, and a session adds it (the `reading-list` skill).
+
+```bash
+bash scripts/reading.sh                          # under way, to read, done
+bash scripts/reading.sh add --title "…" --author "…" --access owned --status reading --started 2026-11-02
+bash scripts/reading.sh update <ref> --status finished --finished 2026-11-20
+bash scripts/reading.sh show <ref>
+bash scripts/reading.sh demo                     # 12 sample plays; demo --clear removes them
+```
+
+Each entry is one file, `books/<title>-<author>.md` (gitignored): front matter, then text.
+
+| field | |
+|---|---|
+| `kind` | `book`, `paper` or `essay` |
+| `access` | `owned`, or the address of an open copy. **Required**: `bookstore.py` refuses an entry without one, and refuses a DOI, which leads to the publisher. It cannot tell a paywall from its address, so whoever adds the entry opens it first. |
+| `status` | `planned`, `reading`, `finished`, `abandoned` |
+| `why` | one line on why it was worth saving |
+| `holds` | whether the text is the paper's own `abstract`, which a prompt may quote, or a `summary` a session wrote, which it may not |
+
+The summary is for sessions, so that a prompt or a tweet topic can connect a book to your
+other material. Finishing something is what makes it material for a prompt.
 
 ### 3. Read-only over your posts, notes, and recordings
 
@@ -209,8 +192,8 @@ scripts/gather.sh  →  state/material.json  →  a Claude session  →  state/p
 
 `gather.sh` reaches into all six corpora through the read-only gate and writes down the
 *whole* of what is there — the note prose behind each flagged move, every post in full,
-every file in `misc/` in full, your tweets, recent (last 30 days) session summaries entire, the abstracts
-of papers you have read, your stated interests, and **the prompts from last time, so a
+every file in `misc/` in full, your tweets, recent (last 30 days) session summaries entire, your reading
+list with its abstracts and summaries, your stated interests, and **the prompts from last time, so a
 session knows what you have already been shown** — one can return when new material genuinely
 joins it. It scores nothing and asks nothing. Around 300KB; it
 is meant to be read.
@@ -230,7 +213,7 @@ The `elicit-writing` skill is where the editorial rules live:
 - **eliciter has no opinion about form.** Until 2027-01-01 a prompt carried a register
   (`note`, `verse`, `essay`, `journal`) that fixed its length and where it opened. What you
   say decides that, and one presentation may draw several responses.
-- **Papers are presented once marked read, never while queued.**
+- **Reading is presented once begun or finished, never while planned.**
 - **audua sessions are eligible by recency, not a one-shot queue.** A session recorded
   within the last 30 days is fair game for a prompt, run after run; it ages out of
   `material.json`'s full text — and so out of contention — on its own once it passes that
@@ -242,13 +225,11 @@ The `elicit-writing` skill is where the editorial rules live:
 Every passage names its source, its ref and whose words it is. A prompt drawing on more than one
 corpus heads the file under *Across your sources*, which is what replaced the old
 `confluence` special case; everything else falls under its single source, in the order
-**indexia → perceptua → misc → tweets → audua → arxiv**. Your own material leads.
+**indexia → perceptua → misc → tweets → audua → reading**. Your own material leads.
 
 **Term overlap did not disappear — it moved back to the one job it was good at.** `rank.py`
-still decides which of ~300 swept abstracts reach the reading queue and which post is
-nearest to current reading, because those are shortlists over material nobody has read yet
-and a cheap explicit filter beats no filter. It just no longer decides what you should
-write.
+still orders a sweep's titles and says which post is nearest to current reading. It just no
+longer decides what you should write.
 
 #### What is checked, and what is trusted
 
@@ -261,8 +242,8 @@ drift.
 unknown corpus, and any field that would assign writing (`ask`, `register`, `form`, …). It
 assigns `n` by position, derives `sources` from the passages, and supplies the closing
 question. `render.verify` then holds every passage against `state/material.json` (an older note is read from indexia): one that is
-not word for word in its source (omissions marked `…`) is refused, as is a paper you have not
-read or a book's machine-written summary. Words quoted from a book itself cannot be checked
+not word for word in its source (omissions marked `…`) is refused, as is something you have not
+read yet or a machine-written summary. Words quoted from a work's full text cannot be checked
 this way, and it says so.
 
 ```bash
@@ -285,7 +266,7 @@ The status lives beside the prompt in `state/prompts.json` (`eliciterlib/run.py`
 writer) and survives a re-render, so `prompts.sh render` cannot quietly put a rejected prompt
 back on offer. Decided prompts stay in the run and in the rendered file, marked — what you
 turned down is part of what the run asked. Nothing here writes to indexia or perceptua: like
-the reading queue, it is a record of *your* decision.
+the reading list, it is a record of *your* decision.
 
 **Opening a session does not mark anything.** `write.sh` starts the writing; only you know
 whether it got finished, or whether there is another response in it.
@@ -406,34 +387,6 @@ scripts/gather.sh → state/material.json ──────────┤
   archive to keep "What lands" current. Only the two counts change; the next import
   replaces them with the archive's.
 
-### 7. Books, your reading outside arxiv
-
-Papers come from the sweep; everything else you read — books, mostly — goes on the reading
-list, in a conversation (the `reading-list` skill):
-
-1. You say you want to add a book to your reading list.
-2. The session asks for whatever you haven't said: **title, author, start date** (past or
-   planned), **end date** if you know it, and **status** — `planned`, `reading`,
-   `finished` or `abandoned`.
-3. It writes a short **summary** of the book, reads the entry back, and saves it with
-   `scripts/books.sh add`.
-
-```bash
-bash scripts/books.sh                          # the list, newest read first
-bash scripts/books.sh update <ref> --status finished --finished 2026-11-20
-bash scripts/books.sh show <ref>               # one book, summary included
-bash scripts/books.sh demo                     # 12 sample Shakespeare plays (demo: true)
-bash scripts/books.sh demo --clear             # remove the samples, and nothing else
-```
-
-Each book is one file, `books/<title>-<author>.md` (gitignored), front matter plus the
-summary. The **books** card on the Sources tab shows ten at a time, newest read first by
-end date — what you are reading now, then what is planned, lead the list since neither has
-an end date — with "Load 10 more" at the bottom. It shows every field but the summary: **the summary is for
-sessions**, so a prompt or a tweet pitch can connect a book to your other material without
-having read it. `gather.sh` puts every book, summary included, into `state/material.json`
-(samples excluded), and `books` is a source a prompt can cite.
-
 ---
 
 ## Read-only, structurally
@@ -462,8 +415,8 @@ archive is the record of what went out. Marking a card posted never overwrites. 
 exception is `tweets/drafts/`, which mirrors the open drafts: it
 rewrites and removes its own `*-draft-<n>.md` files there, and nothing else. `test_only_tweetstore_writes_into_tweets` fails if anything else writes there.
 
-**`books/` has one writer too.** `bookstore.py` creates a file per book, refuses one already
-there, rewrites a book in place when you update it, and deletes only sample books marked
+**`books/` has one writer too.** `bookstore.py` creates a file per entry, refuses one already
+there, rewrites an entry in place when you update it, and deletes only samples marked
 `demo: true`. Reads go through `books_dir()`. `test_only_bookstore_writes_into_books`
 fails if anything else writes there.
 
@@ -492,8 +445,8 @@ measured after it. What it bought was catching vocabulary mismatches inferred fr
 four-note corpus. Certain cost, speculative benefit.
 
 The replacement is instant, works from cold (state an interest before writing a note about
-it), and is legible — the Queue tab names the terms that matched, so you can see why a paper is
-there. If the embedder ever gets a GPU, semantic ranking is worth revisiting as a *second*
+it), and is legible — `sweep.sh show` names the terms that matched, so you can see why a paper is
+near the top. If the embedder ever gets a GPU, semantic ranking is worth revisiting as a *second*
 pass over this one, not as the only pass.
 
 ```
@@ -544,12 +497,11 @@ indexia, perceptua and audua are found as sibling checkouts wherever the project
 | `ELICITER_PERCEPTUA_POSTS` | `../perceptua/_posts` | |
 | `ELICITER_AUDUA_ROOT` | `../audua/processing/output` | sessions count while within 30 days |
 | `ELICITER_MISC_DIR` | `misc/` | dropped and scanned writing; gitignored |
-| `ELICITER_ARXIV_KEEP` | `3` | queue cap |
 | `ELICITER_ARXIV_LOOKBACK_DAYS` | `7` | |
 | `ELICITER_ARXIV_MAX_RESULTS` | `300` | papers per sweep, all categories together; see below |
 | `ELICITER_ARXIV_DELAY` | `3.0` | seconds between arxiv requests; do not lower |
 | `ELICITER_TWEETS_DIR` | `tweets/` | your tweets, one `.md` each; gitignored |
-| `ELICITER_BOOKS_DIR` | `books/` | your reading list, one `.md` per book; gitignored |
+| `ELICITER_BOOKS_DIR` | `books/` | your reading list, one `.md` per entry; gitignored |
 | `ELICITER_UI_PORT` | `8473` | loopback unless `--tailscale`; 8420 is indexia's UI |
 
 `ELICITER_PYTHON` (default `python3`), `ELICITER_RUN_DIR` (`~/.eliciter`, the UI's pid file)
@@ -565,8 +517,9 @@ categories and the interest and exclude lists are not settings at all; they live
   it was dropped. Results arrive newest-first, so a 300
   cap samples the most recent day or two rather than the week. Raise
   `ELICITER_ARXIV_MAX_RESULTS`; it costs one request and 3s of politeness delay per 100.
-- **Queue positions move.** They are positions in the *unread* list, so they shift as you
-  mark things. Ids are stable; prefer them in anything you write down.
+- **PDFs need `pdftotext`.** Without it (`apt-get install poppler-utils`) a session can read
+  HTML pages but not PDFs, and says so about anything it could not read. PhilArchive refuses
+  automated reading altogether.
 
 ---
 
@@ -576,10 +529,10 @@ categories and the interest and exclude lists are not settings at all; they live
 eliciterlib/
   readonly.py  the gate — the only path to any source
   config.py    bootstrap: paths, indexia's docker/.env, sys.path for notelib
-  status.py    the reading queue: unread / read / rejected; read papers → signals
-  arxiv.py     the Atom sweep, ranking, and the queue rendering
+  status.py    papers you turned down (and read before the list): never offered again
+  arxiv.py     the Atom sweep and ad-hoc search
   rank.py      the interest profile — orders the sweep, no longer gates it
-  candidates.py  the week's sweep, held for a session to read and choose from
+  candidates.py  a sweep's papers, held for a session to read and recommend from
   corpus.py    indexia adapter: moves 3–6 → Signals
   audua.py     audua adapter: recent (30d) session summaries → Signals
   posts.py     perceptua adapter: posts worth answering
@@ -589,19 +542,19 @@ eliciterlib/
   voice.py     the voice profile: staleness, the rebuild check, the stamp
   interests.py the interest profile: load, seed, check and apply a tuning, gather evidence
   tweetrun.py  save a finalized tweet as a draft; log a pitched topic; posting
-  books.py     books adapter: your reading list, newest read first, a page at a time
-  bookstore.py the one writer into books/ (add, update, clear the samples)
+  books.py     your reading list: books, papers and essays, newest read first
+  bookstore.py the one writer into books/; refuses an entry you could not read
   signals.py   Signal, the corpora a passage may come from, the decisions you can record
   material.py  every source → state/material.json, for a session to read
   render.py    validate what a session wrote, check its quotations → prompts/latest.md
   webui.py     the JSON API behind the UI
   ui.html      the whole front end, one file
 scripts/
-  doctor.sh  test.sh  papers.sh  ui.sh
+  doctor.sh  test.sh  ui.sh
   gather.sh  notes.sh  prompts.sh  write.sh  sweep.sh
-  tweets.sh  import-tweets.sh  books.sh  interests.sh
+  tweets.sh  import-tweets.sh  reading.sh  interests.sh
 .claude/skills/
-  reading-queue  elicit-writing  elicit-tweets  read-only-sources  eliciter-ui  scan-misc
+  find-reading  elicit-writing  elicit-tweets  read-only-sources  eliciter-ui  scan-misc
   reading-list  tune-interests
 ```
 

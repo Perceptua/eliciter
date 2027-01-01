@@ -33,7 +33,6 @@ DEFAULTS = {
     "ELICITER_ARXIV_LOOKBACK_DAYS": "7",
     "ELICITER_ARXIV_MAX_RESULTS": "300",
     "ELICITER_ARXIV_DELAY": "3.0",
-    "ELICITER_ARXIV_KEEP": "3",
     # 8473 deliberately: 8420 is indexia's UI, and 8080/8765 are asked to stay free.
     "ELICITER_UI_PORT": "8473",
 }
@@ -212,9 +211,9 @@ def tweets_dir():
 
 
 def books_dir():
-    """Your reading list outside arxiv, one `.md` per book. Gitignored like misc/ and
+    """Your reading list, one `.md` per book, paper or essay. Gitignored like misc/ and
     tweets/: it is a record of your reading, not eliciter's to publish. Read through the
-    gate; the one sanctioned writer is `bookstore.py` (adding a book, updating one)."""
+    gate; the one sanctioned writer is `bookstore.py` (adding an entry, updating one)."""
     d = os.environ["ELICITER_BOOKS_DIR"]
     os.makedirs(d, exist_ok=True)
     return d

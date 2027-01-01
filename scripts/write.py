@@ -67,7 +67,7 @@ def seed_text(p):
     lines += [
         "The passages are excerpts. You can read any of them whole: notes are in indexia, "
         "posts in perceptua/_posts, recordings in audua's output as summary.md, tweets, misc "
-        "and books in eliciter's folders, papers on arxiv.",
+        "and books in eliciter's folders, papers at the address on the reading list.",
         "",
         "Ask me what I say to them, then wait: the response starts in my words. Don't offer "
         "a claim, and don't propose a form. What I say will show what it wants to be, and it "

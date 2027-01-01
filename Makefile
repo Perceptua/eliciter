@@ -4,7 +4,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help ui ui-up ui-down ui-status ui-restart doctor test sweep queue interests gather prompts tweets books import-tweets write clean
+.PHONY: help ui ui-up ui-down ui-status ui-restart doctor test sweep interests gather prompts tweets reading import-tweets write clean
 
 help:              ## show this help
 	@grep -hE '^[a-z-]+:.*?##' $(MAKEFILE_LIST) \
@@ -31,11 +31,8 @@ doctor:            ## check every source is readable, and read-only
 test:              ## run the tests (read-only gate + every UI route answers)
 	@bash scripts/test.sh
 
-sweep:             ## sweep arxiv into state/candidates.json (then ask a session to pick)
+sweep:             ## sweep arxiv into state/candidates.json (then ask a session what is worth reading)
 	@bash scripts/sweep.sh fetch
-
-queue:             ## show what is waiting to be read
-	@bash scripts/papers.sh
 
 interests:         ## the interest profile (tune it in a session: the tune-interests skill)
 	@bash scripts/interests.sh
@@ -49,8 +46,8 @@ prompts:           ## validate + render the prompts a session wrote
 tweets:            ## your finalized tweet drafts, and recent topics
 	@bash scripts/tweets.sh show
 
-books:             ## your reading list outside arxiv, newest read first
-	@bash scripts/books.sh
+reading:           ## your reading list: under way, to read, done
+	@bash scripts/reading.sh
 
 import-tweets:     ## import an X archive into tweets/ (newest in tweets/archives/, or ARCHIVE=path)
 	@bash scripts/import-tweets.sh $(if $(ARCHIVE),"$(ARCHIVE)")
@@ -58,5 +55,5 @@ import-tweets:     ## import an X archive into tweets/ (newest in tweets/archive
 write:             ## list prompts on offer (then: scripts/write.sh <n> <place>)
 	@bash scripts/write.sh
 
-clean:             ## remove generated prompts (keeps the queue)
+clean:             ## remove generated prompts (keeps state/ and books/)
 	@rm -rf prompts/*.md && echo "[eliciter] cleaned (state/ kept)"

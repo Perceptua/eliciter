@@ -81,7 +81,7 @@ class TestRoutes(unittest.TestCase):
         code, body = self.get("/api/state")
         self.assertEqual(code, 200)
         data = json.loads(body)
-        for key in ("papers", "prompts", "tweets", "voice", "config"):
+        for key in ("reading", "prompts", "tweets", "voice", "config"):
             self.assertIn(key, data)
 
     def test_sources_every_kind_answers(self):
@@ -207,32 +207,35 @@ class TestRoutes(unittest.TestCase):
                 self.assertEqual(self.post("/api/tweet", {"n": 1, "status": "rejected"},
                                            headers={"X-Eliciter": ""})[0], 403)
 
-    def test_books_pages(self):
-        """The books card, against a temp books/: ten at a time, newest read first, no
-        summary, and `next` running out exactly at the end."""
+    def test_reading_list(self):
+        """Add a search result, move it along, open it; against a temp list."""
         import tempfile
         from unittest import mock
-        from eliciterlib import bookstore
-        with tempfile.TemporaryDirectory() as d:
-            for i in range(12):
-                bookstore.add(f"Play {i}", "W. S.", "finished", f"2026-01-{i + 1:02d}",
-                              finished=f"2026-03-{i + 1:02d}", summary="s", root=d)
-            with mock.patch.dict(os.environ, {"ELICITER_BOOKS_DIR": d}):
-                code, body = self.get("/api/sources?kind=books")
-                self.assertEqual(code, 200, body[:300])
-                first = json.loads(body)
-                self.assertEqual((len(first["items"]), first["total"], first["next"]),
-                                 (10, 12, 10))
-                self.assertEqual(first["items"][0]["title"], "Play 11")
-                self.assertNotIn("summary", first["items"][0])
-                rest = json.loads(self.get(
-                    f"/api/sources?kind=books&offset={first['next']}&limit=10")[1])
-                self.assertEqual((len(rest["items"]), rest["next"]), (2, None))
-                self.assertEqual(rest["items"][-1]["title"], "Play 0")
-                ref = urllib.parse.quote(first["items"][0]["ref"])
-                code, body = self.get(f"/api/source?source=books&ref={ref}")
-                self.assertEqual((code, json.loads(body)["body"]), (200, "s"))
-                self.assertEqual(self.get("/api/source?source=books&ref=nope")[0], 404)
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(os.environ, {"ELICITER_BOOKS_DIR": d}):
+            paper = {"id": "2609.19448v1", "title": "On goals", "authors": ["A. B."],
+                     "abstract": "We study goals."}
+            code, body = self.post("/api/add", {"paper": paper})
+            self.assertEqual(code, 200, body[:300])
+            ref = json.loads(body)["added"]
+            self.assertEqual(self.post("/api/add", {"paper": paper})[0], 400)   # already there
+            self.assertEqual(self.post("/api/add", {"paper": {**paper, "id": "http://x/y"}})[0], 400)
+
+            [b] = json.loads(self.get("/api/state")[1])["reading"]
+            self.assertEqual((b["status"], b["kind"], b["access"]),
+                             ("planned", "paper", "https://arxiv.org/abs/2609.19448"))
+            self.assertNotIn("summary", b)
+            code, body = self.post("/api/reading", {"ref": ref, "status": "finished"})
+            self.assertEqual(code, 200, body[:300])
+            self.assertTrue(json.loads(body)["reading"][0]["finished"])
+            self.assertEqual(self.post("/api/reading", {"ref": ref, "status": "skimmed"})[0], 400)
+            self.assertEqual(self.post("/api/reading", {"ref": "nope", "status": "reading"})[0], 404)
+
+            # By its name now, and by the ones older prompts use.
+            for source, name in (("reading", ref), ("arxiv", "2609.19448v1"), ("books", ref)):
+                code, body = self.get(f"/api/source?source={source}&ref={name}")
+                self.assertEqual((code, json.loads(body).get("body")), (200, "We study goals."))
+            self.assertEqual(self.get("/api/source?source=reading&ref=nope")[0], 404)
 
     # -- failures are 404s, never 500s ---------------------------------------
     def test_unknown_source_is_404(self):
@@ -252,12 +255,12 @@ class TestRoutes(unittest.TestCase):
     def test_removed_routes_are_gone(self):
         """Elicit and sweep were removed on purpose — judgement is a session's, not a
         button's. If either comes back it should be a deliberate change, not a leftover."""
-        for path in ("/api/elicit", "/api/sweep"):
+        for path in ("/api/elicit", "/api/sweep", "/api/status"):
             self.assertEqual(self.post(path)[0], 404, path)
 
     # -- the guards still guard ----------------------------------------------
     def test_mutating_request_needs_the_header(self):
-        code, _ = self.post("/api/status", {"id": "x", "status": "read"},
+        code, _ = self.post("/api/reading", {"ref": "x", "status": "finished"},
                             headers={"X-Eliciter": ""})
         self.assertEqual(code, 403)
 

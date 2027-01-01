@@ -36,7 +36,7 @@
   input[type=search], #post-id, input.count { font:inherit; padding:.35rem .6rem; border:1px solid var(--line);
                        border-radius:6px; background:var(--panel); color:var(--ink); min-width:15rem; }
   /* Two groups. Outputs are the tabs where something new can come out of eliciter — a
-     prompt, a tweet, a paper queued; inputs is the one tab for reviewing what it reads. */
+     prompt, a tweet, something to read; inputs is the one tab for reviewing what it reads. */
   nav { display:flex; flex-wrap:wrap; align-items:flex-end; gap:.3rem 1.4rem;
         border-bottom:1px solid var(--line); margin-bottom:1rem; }
   nav .group { display:flex; align-items:flex-end; gap:.15rem; }
@@ -144,14 +144,9 @@
                      background:var(--bg); color:var(--ink); }
   .reader { white-space:pre-wrap; font-size:.88rem; line-height:1.62; padding:1rem;
             max-height:60vh; overflow:auto; max-width:72ch; }
-  /* A book row. A book is a fact about your reading, not an offer: title, author and the
-     dates, with the status as the one coloured thing. */
-  .row .dates { font-variant-numeric:tabular-nums; display:flex; gap:.45rem;
-                flex-wrap:wrap; align-items:center; }
-  .row .dates b { font-weight:500; margin-right:.2rem; }
-  .row .acts { display:flex; gap:.4rem; margin-top:.3rem; }
-  .row .acts button { font-size:.78rem; padding:.15rem .5rem; }
-  .chip.reading { color:var(--accent); } .chip.planned { color:var(--dim); }
+  .ghead { font-size:.85rem; text-transform:uppercase; letter-spacing:.07em; font-weight:600;
+           margin:1.2rem 0 .6rem; }
+  .ghead:first-child { margin-top:0; }
   .more { display:flex; flex-direction:column; align-items:center; gap:.4rem; margin:.8rem 0 .6rem; }
 </style>
 </head>
@@ -170,7 +165,7 @@
       <span class="glabel">Outputs</span>
       <button data-tab="prompts" aria-selected="true">Prompts</button>
       <button data-tab="tweets" aria-selected="false">Tweets</button>
-      <button data-tab="papers" aria-selected="false">Queue</button>
+      <button data-tab="reading" aria-selected="false">Reading</button>
       <button data-tab="search" aria-selected="false">Search</button>
     </div>
     <div class="group inputs" role="group" aria-label="Inputs">
@@ -243,7 +238,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-let S = { papers:{unread:[],read:[],rejected:[],cap:null}, prompts:[], tweets:[], voice:{}, config:{} };
+let S = { reading:[], prompts:[], tweets:[], voice:{}, config:{} };
 let searchResults = [], tab = "prompts", busy = false, hideDecided = false;
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
@@ -272,30 +267,67 @@ async function api(path, opts={}) {
 // the cards under the cursor every twenty seconds.
 async function refresh() { S = await api("/api/state"); if (tab !== "sources") paint(); }
 
-function paperCard(p, opts={}) {
+// A search result: an arxiv paper, which is open to read, so it can go on the list.
+function resultCard(p) {
   const authors = (p.authors||[]).slice(0,3).join(", ") + ((p.authors||[]).length>3 ? " et al." : "");
-  const matched = (p.matched||[]).slice(0,6).map(m => `<span class="chip">${esc(m)}</span>`).join(" ");
-  const score = p.score ? `<span class="chip">${Number(p.score).toFixed(2)}</span>` : "";
-  let actions = "";
-  if (opts.queue) actions = `
-    <button onclick="mark('${esc(p.id)}','read')">✓ Read</button>
-    <button onclick="mark('${esc(p.id)}','rejected')">✗ Reject</button>`;
-  else if (opts.search) actions = p.in_queue
-    ? `<button disabled>Already queued</button>`
-    : `<button onclick="addPaper('${esc(p.id)}')">+ Add to queue</button>`;
   return `<article class="card">
     <h3>${esc(p.title)}</h3>
-    <div class="meta">${score}<span class="chip">${esc(p.id)}</span>
+    <div class="meta"><span class="chip">${esc(p.id)}</span>
       <span>${esc(p.primary_category||"")}</span><span>${esc(authors)}</span>
-      ${p.status==="read" ? '<span class="ok">✓ read</span>' : ""}
-      ${p.status==="rejected" ? '<span class="no">✗ rejected</span>' : ""}
-    </div>
-    ${p.why ? `<p style="margin:.45rem 0 .1rem"><strong>${esc(p.why)}</strong></p>` : ""}
-    ${matched ? `<div class="meta" style="margin-top:.3rem">matched ${matched}</div>` : ""}
+      <span>${esc((p.published||"").slice(0,10))}</span></div>
     <p class="abs" onclick="this.classList.toggle('open')">${esc(p.abstract)}</p>
-    <div class="actions">${actions}
-      <button onclick="window.open('${esc(p.url)}','_blank','noopener')">arxiv ↗</button>
+    <div class="actions">${p.listed ? `<button disabled>On your list</button>`
+        : `<button onclick="addPaper('${esc(p.id)}')">+ Add to reading list</button>`}
+      ${webLink(p.url, "arxiv")}</div></article>`;
+}
+
+// --- the Reading tab: books, papers and essays in one list ------------------
+//
+// Nothing arrives here by itself; each entry is something you chose, and each can be read:
+// you own it, or its link opens. The buttons record what you did, dated today. Any other
+// date, or a correction, is a session's (the reading-list skill).
+let doneShown = 10;
+
+const webLink = (url, label) => /^https?:\/\//.test(url || "")
+  ? `<button onclick="window.open('${esc(url).replace(/'/g, "%27")}','_blank','noopener')">${esc(label)} ↗</button>` : "";
+
+function readingCard(b) {
+  const act = (to, label) => `<button onclick="markReading('${esc(b.ref)}','${to}')">${label}</button>`;
+  const dates = [];
+  if (b.started) dates.push(`${b.status === "planned" ? "starts" : "started"} ${b.started}`);
+  if (b.finished) dates.push(`${b.status === "abandoned" ? "stopped" : "finished"} ${b.finished}`);
+  const done = b.status === "finished" || b.status === "abandoned";
+  const acts = b.status === "planned" ? act("reading", "Start") + act("finished", "✓ Read") + act("abandoned", "✗ Not for me")
+    : b.status === "reading" ? act("finished", "✓ Finished") + act("abandoned", "✗ Gave up")
+    : act("reading", "↺ Still reading");
+  return `<article class="card${done ? " decided" : ""}">
+    <h3>${esc(b.title)}</h3>
+    <div class="meta"><span class="chip">${esc(b.kind)}</span><span>${esc(b.author)}</span>
+      ${dates.map(d => `<span>· ${esc(d)}</span>`).join("")}
+      ${b.status === "abandoned" ? `<span class="chip no">given up</span>` : ""}
+      ${b.demo ? `<span class="chip">demo</span>` : ""}</div>
+    ${b.why && !done ? `<p style="margin:.45rem 0 .1rem">${esc(b.why)}</p>` : ""}
+    <div class="actions">${webLink(b.access, "Read it")}${acts}
+      <button onclick="openSource('reading','${esc(b.ref)}')">${b.holds === "abstract" ? "Abstract" : "Summary"}</button>
     </div></article>`;
+}
+
+function readingView() {
+  const all = S.reading || [], of = (...st) => all.filter(b => st.includes(b.status));
+  const now = of("reading"), next = of("planned"), done = of("finished", "abandoned", "");
+  if (!all.length) return `<div class="empty">Nothing on your reading list.<br><br>
+    Tell a session in the <code>eliciter</code> repo what you are reading,<br>
+    or ask it to find something on a topic.</div>`;
+  const group = (label, rows, shown = rows) => rows.length
+    ? `<h2 class="ghead">${label} <span class="meta">${rows.length}</span></h2>` + shown.map(readingCard).join("") : "";
+  return group("Reading now", now) + group("To read", next) + group("Done", done, done.slice(0, doneShown))
+    + (done.length > doneShown ? `<div class="more"><button onclick="doneShown+=10;paint()">Load 10 more</button></div>` : "");
+}
+
+async function markReading(ref, status) {
+  try { S = await api("/api/reading", {method:"POST", body:JSON.stringify({ref, status})});
+        paint(); toast(status === "reading" ? "under way" : status === "finished" ? "finished" : "set aside"); }
+  catch (e) { toast(e.message, 5000); refresh().catch(() => {}); }
 }
 
 // --- source material, opened in place -------------------------------------
@@ -516,18 +548,14 @@ async function openSource(source, ref) {
 // here is fetched until you ask — and nothing is polled — so an unopened card costs nothing,
 // and expanding tweets does not also read every audua transcript off disk.
 //
-// Books show every field but the summary (that is written for sessions, and opens in the
-// reader if you want it). Decided papers — what used to be the Decided tab — keep their
-// "↺ Back to queue" undo.
+// Your reading list is a source too, and has its own tab.
 const PAGE = 10;
 const KINDS = [
   { kind:"notes",    label:"indexia — notes",        blurb:"your notes, newest first" },
   { kind:"posts",    label:"perceptua — posts",      blurb:"published writing" },
   { kind:"misc",     label:"misc — dropped writing", blurb:"fragments and scanned pages" },
   { kind:"tweets",   label:"tweets — yours",         blurb:"what you posted" },
-  { kind:"books",    label:"books — reading list",   blurb:"newest read first; reading & planned lead" },
   { kind:"sessions", label:"audua — recordings",     blurb:"run recordings" },
-  { kind:"papers",   label:"arxiv — decided papers", blurb:"read and rejected, newest decision first" },
 ];
 // kind → { open, items, next, total, error, loading }. Reset whenever the tab is opened,
 // so Sources always starts with every card collapsed.
@@ -548,17 +576,6 @@ async function loadKind(kind, more) {
   st.loading = false; paintSources();
 }
 
-// After an undo the list itself changed, so re-read as many rows as were showing.
-async function reloadKind(kind) {
-  const st = src[kind];
-  if (!st || !st.open) return;
-  try {
-    const d = await fetchKind(kind, 0, Math.max(PAGE, st.items.length));
-    st.items = d.items; st.next = d.next; st.total = d.total;
-  } catch (e) { st.error = e.message; }
-  paintSources();
-}
-
 function toggleKind(kind) {
   const st = src[kind] || (src[kind] = { open:false, items:[], next:null, total:0 });
   st.open = !st.open;
@@ -574,42 +591,12 @@ function genericRow(it, source) {
   </div>`;
 }
 
-function bookRow(b) {
-  const dates = [];
-  if (b.started) dates.push(`<span><b>${b.status === "planned" ? "starts" : "started"}</b>${esc(b.started)}</span>`);
-  if (b.finished) dates.push(`<span><b>${b.status === "abandoned" ? "stopped" : "finished"}</b>${esc(b.finished)}</span>`);
-  const tone = b.status === "finished" ? " ok" : b.status === "abandoned" ? " no" : "";
-  return `<div class="row">
-    <div class="t">${sourceLink("books", b.ref, b.title)} <span class="p">${esc(b.author)}</span></div>
-    <div class="p dates">
-      <span class="chip ${esc(b.status)}${tone}">${esc(b.status || "?")}</span>
-      ${dates.join("<span>·</span>")}
-      ${b.demo ? `<span class="chip">demo</span>` : ""}
-    </div>
-  </div>`;
-}
-
-function paperRow(p) {
-  const tone = p.status === "read" ? "ok" : "no";
-  return `<div class="row">
-    <div class="t">${sourceLink("arxiv", p.ref, p.title)}</div>
-    <div class="p dates"><span class="chip ${tone}">${p.status === "read" ? "✓ read" : "✗ rejected"}</span>
-      <span>${esc(p.date)}</span>${p.extra ? `<span>· ${esc(p.extra)}</span>` : ""}</div>
-    ${p.preview ? `<div class="p">${esc(p.preview)}</div>` : ""}
-    <div class="acts">
-      <button onclick="mark('${esc(p.ref)}','unread')">↺ Back to queue</button>
-      ${p.url ? `<button onclick="window.open('${esc(p.url)}','_blank','noopener')">arxiv ↗</button>` : ""}
-    </div>
-  </div>`;
-}
-
 function kindCard(k) {
   const st = src[k.kind] || {};
   const count = st.open && st.total != null && !st.error && st.items ? `${st.total}` : "";
   let body = "";
   if (st.open) {
-    const row = k.kind === "books" ? bookRow : k.kind === "papers" ? paperRow
-              : it => genericRow(it, st.source);
+    const row = it => genericRow(it, st.source);
     body = `<div class="src-body">
       ${st.error ? `<p class="meta no">unavailable — ${esc(st.error)}</p>` : ""}
       ${!st.error && !st.items.length ? `<p class="meta">${st.loading ? "reading…" : "nothing here"}</p>` : ""}
@@ -670,24 +657,15 @@ function paint() {
            Open a session in the <code>eliciter</code> repo and say you want to write tweets.
            <br>It pitches a topic from your recent reading &amp; writing; you write the tweet
            together,<br>and each one you call finished lands here, ready to post.</div>`);
-  } else if (tab === "papers") {
-    const u = S.papers.unread;
-    v.innerHTML = (u.length
-      ? `<p class="meta" style="margin:0 0 .7rem">${u.length} waiting${S.papers.cap == null ? "" : ` · cap ${S.papers.cap}`}</p>`
-        + u.map(p => paperCard(p, {queue:true})).join("")
-      // Which papers are worth queuing is a session's judgement now, over the whole week
-      // rather than the top ten by term overlap — so this is instructions, like the
-      // prompts tab. Search still adds by hand: asking for a paper by name is a decision.
-      : `<div class="empty">Queue is empty.<br><br>
-           <code>bash scripts/sweep.sh fetch</code> pulls the week, then ask a session
-           to pick — <br>or find a specific paper in <strong>Search</strong> and add it.</div>`);
+  } else if (tab === "reading") {
+    v.innerHTML = readingView();
   } else if (tab === "sources") {
     v.innerHTML = sourcesView();
   } else {
     v.innerHTML = searchResults.length
-      ? searchResults.map(p => paperCard(p, {search:true})).join("")
-      : `<div class="empty">Search arxiv from the bar above. Rejected papers can be
-         re-added here — searching ignores the interest filter.</div>`;
+      ? searchResults.map(resultCard).join("")
+      : `<div class="empty">Search arxiv from the bar above for a paper you have in
+         mind.<br>To find reading on a topic, across more archives, ask a session.</div>`;
   }
 }
 
@@ -699,12 +677,6 @@ function show(name) {
   paint();
 }
 
-async function mark(id, status) {
-  try { S = await api("/api/status", {method:"POST", body:JSON.stringify({id, status})});
-        paint(); toast(status === "unread" ? "back in the queue" : `marked ${status}`);
-        if (tab === "sources") reloadKind("papers"); }
-  catch (e) { toast(e.message); }
-}
 // The title rides along as a staleness guard: a session can replace the whole run between
 // polls, and then prompt 3 on this page is not prompt 3 on disk. The server compares and
 // refuses (409) rather than deciding about the wrong prompt, and we repaint with the run
@@ -724,7 +696,7 @@ async function decide(n, status) {
 async function addPaper(id) {
   const paper = searchResults.find(p => p.id === id);
   try { await api("/api/add", {method:"POST", body:JSON.stringify({paper})});
-        paper.in_queue = true; await refresh(); paint(); toast("added to queue"); }
+        paper.listed = true; await refresh(); paint(); toast("on your reading list"); }
   catch (e) { toast(e.message); }
 }
 async function showBrief(n) {
@@ -759,7 +731,7 @@ $("#go").onclick = doSearch;
 $("#q").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
 
 // The server is now backgroundable (scripts/ui.sh start), so a tab can outlive the CLI
-// invocation that changed the queue. Every /api/state read is already fresh off disk
+// invocation that changed the list. Every /api/state read is already fresh off disk
 // (see webui.state_payload) — this just makes sure an open tab actually asks again:
 // on an interval while visible, and immediately on getting focus back.
 let pollTimer = null;

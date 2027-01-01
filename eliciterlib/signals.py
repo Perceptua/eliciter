@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 # which is the shape a made-up citation takes here.
 #
 # The order is the order sections appear in a rendered run, for prompts that cite exactly
-# one source. Your own material leads and the papers come last: an indexia, perceptua, misc
+# one source. Your own material leads and your reading comes last: an indexia, perceptua, misc
 # or audua prompt continues work only you can continue, while a paper prompt is available to
 # anyone who read the paper, so when you only get through the top of a run the part that
 # survives is the part nobody else could write. misc sits after perceptua because it is also
@@ -33,9 +33,17 @@ from dataclasses import dataclass, field
 # "across", because crossing two corpora is the one thing reading one of them could not
 # have produced.
 #
-# `books` (your reading outside arxiv, see `books.py`) sits with arxiv at the end: like a
-# paper, a book is someone else's writing.
-SOURCES = ("indexia", "perceptua", "misc", "tweets", "audua", "books", "arxiv")
+# `reading` (your reading list, see `books.py`) comes last: a book or a paper is someone
+# else's writing.
+SOURCES = ("indexia", "perceptua", "misc", "tweets", "audua", "reading")
+
+# Books and papers were two sources until 2027-01-01. Runs and drafts saved before then
+# still name them, and still open.
+RENAMED = {"books": "reading", "arxiv": "reading"}
+
+
+def canonical(source):
+    return RENAMED.get(source, source)
 
 # What you can have decided about a prompt. **open** is the absence of a decision, so it is
 # never written to the file — see `run.status_of`. The other two are the two things that
@@ -71,7 +79,7 @@ class Signal:
     thinks a piece of structural debt is — passed along as one input among many rather than
     as a ranking anything is obliged to honour.
 
-    source      — 'indexia' | 'perceptua' | 'misc' | 'tweets' | 'audua' | 'arxiv'
+    source      — 'indexia' | 'perceptua' | 'misc' | 'tweets' | 'audua' | 'reading'
     kind        — source-specific discriminator ('move3', 'orphan', 'post-response', …)
     title       — short human label
     detail      — the excerpt the source considers salient

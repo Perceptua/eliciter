@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Sweep arxiv, hold the week for a reader, and queue what the reader picks.
+"""Sweep arxiv's recent papers, hold them for a session to read, and save what the user chooses.
 
   scripts/sweep.sh fetch              # network → state/candidates.json  (~90s)
   scripts/sweep.sh titles             # every candidate, one line each — the cheap pass
   scripts/sweep.sh titles --top 40    # cap each category; small venues stay complete
   scripts/sweep.sh show <id> [<id>…]  # full abstracts for the ones worth opening
-  scripts/sweep.sh accept             # state/picks.json → the reading queue
+  scripts/sweep.sh save <id> --why "…"  # one the user chose → the reading list
+  scripts/sweep.sh pass <id> [<id>…]  # not for them — never offered again
   scripts/sweep.sh explain            # what the interest profile actually contains
 
 Two passes, because a title costs fifteen tokens and an abstract costs three hundred.
@@ -13,11 +14,10 @@ Two passes, because a title costs fifteen tokens and an abstract costs three hun
 Nothing is dropped for scoring badly — the score orders the list, it does not gate it. See
 `eliciterlib/candidates.py` for why the old single-pass ranking was replaced.
 
-`fetch` and `titles` and `show` are pure reads. `accept` is the only step that changes the
-queue, and it refuses any id that is not in the candidate set.
+`fetch`, `titles` and `show` decide nothing. `save` and `pass` record what the user said, and
+refuse any id that is not in the candidate set.
 """
 import argparse
-import json
 import os
 import sys
 
@@ -27,7 +27,7 @@ from eliciterlib import config                       # noqa: E402
 
 config.bootstrap()
 
-from eliciterlib import arxiv, candidates, corpus, status   # noqa: E402
+from eliciterlib import arxiv, bookstore, candidates, corpus, status   # noqa: E402
 
 
 def _db_or_none(log):
@@ -44,17 +44,12 @@ def _db_or_none(log):
         return None
 
 
-def picks_path():
-    return os.path.join(config.out_dir("state"), "picks.json")
-
-
 def cmd_fetch(a, log):
     cats = [c.strip() for c in a.categories.split(",")] if a.categories else None
     data = candidates.fetch(db=_db_or_none(log), categories=cats,
                             lookback_days=a.lookback, log=log)
     dest = candidates.write(data, log=log)
-    print(f"[sweep] {len(data['candidates'])} candidate(s) from {data['swept']} swept; "
-          f"{data['free_slots']} free slot(s) in the queue (cap {data['queue_cap']})\n"
+    print(f"[sweep] {len(data['candidates'])} candidate(s) from {data['swept']} swept\n"
           f"  {dest}\n"
           f"  now: scripts/sweep.sh titles")
     return 0
@@ -64,7 +59,7 @@ def cmd_titles(a, log):
     data = candidates.load()
     lines = candidates.title_lines(data, per_group=a.top)
     print(f"# {len(data['candidates'])} candidate(s) · swept {data['swept']} over "
-          f"{data['lookback_days']}d · {data['free_slots']} free queue slot(s) of cap {data.get('queue_cap', '?')}")
+          f"{data['lookback_days']}d")
     print("# Grouped by primary category, smallest group first — the small ones are the")
     print("# specialised venues and are worth reading in full; cs.AI and cs.LG are the")
     print("# firehose. Score is term overlap: it orders, it does not filter. Nothing here")
@@ -97,54 +92,36 @@ def cmd_explain(a, log):
     return 0
 
 
-def cmd_accept(a, log):
-    data = candidates.load()
-    path = picks_path()
-    if not os.path.isfile(path):
-        raise SystemExit(
-            f"no picks yet ({path}).\n"
-            "Read `scripts/sweep.sh titles`, open what looks worth opening with "
-            "`scripts/sweep.sh show <id>…`, then write that file — see the reading-queue skill.")
-    with open(path, encoding="utf-8") as fh:
-        raw = json.load(fh)
-    if isinstance(raw, dict):
-        raw = raw.get("picks", [])
+def _chosen(ids):
+    """Candidates by id. Copied from the sweep, never composed: an invented arxiv id would
+    sit on the list looking exactly like a real paper."""
+    index = candidates.by_id(candidates.load())
+    missing = [i for i in ids if i not in index]
+    if missing:
+        raise SystemExit(f"not in this sweep: {', '.join(missing)}")
+    return [index[i] for i in ids]
+
+
+def cmd_save(a, log):
+    [p] = _chosen([a.id])
     try:
-        chosen = candidates.validate(raw, data)
-    except candidates.InvalidPicks as e:
-        raise SystemExit(f"{path}: {e}")
+        name, _ = bookstore.add(
+            p["title"], ", ".join(p.get("authors") or []) or "unknown", "planned",
+            kind="paper", access=f"https://arxiv.org/abs/{p['id']}", why=a.why,
+            summary=p["abstract"], holds="abstract")
+    except bookstore.BookStoreError as e:
+        raise SystemExit(f"[sweep] {e}")
+    print(f"[sweep] on the reading list: {p['title']} → books/{name}")
+    return 0
 
+
+def cmd_pass(a, log):
     q = status.Queue()
-    cap = a.keep if a.keep is not None else config.i("ELICITER_ARXIV_KEEP")
-    room = max(0, cap - len(q.active()))
-    # In the order the session listed them — it ranked them, and the cap is what decides
-    # where the line falls. Overflow is reported rather than dropped silently: "you picked
-    # eight and two fit" is the kind of thing you want to know before next week.
-    taking, overflow = chosen[:room], chosen[room:]
-
-    if a.dry_run:
-        for p in taking:
-            print(f"  would add  {p['id']}  {p['title'][:66]}")
-        for p in overflow:
-            print(f"  no room    {p['id']}  {p['title'][:66]}")
-        return 0
-
-    added = []
-    for p in taking:
-        entry, existed = q.add(p)
-        if not existed:
-            entry["why"] = p.get("why", "")
-            entry["added_by"] = "sweep"
-            added.append(entry)
+    for p in _chosen(a.ids):
+        q.add(p)
+        q.mark(p["id"], "rejected")
+        print(f"[sweep] passed on, and not offered again: {p['title']}")
     q.save()
-
-    # No digest file any more (retired 2026-11-21): it was a markdown copy of the queue,
-    # rewritten only here, so every read/reject after a sweep left it stale. The queue is
-    # state/papers.json, shown live on the Queue tab and by `scripts/papers.sh`.
-    print(f"[sweep] queued {len(added)} of {len(chosen)} pick(s); "
-          f"{len(q.active())} waiting (cap {cap}) — see the Queue tab or scripts/papers.sh")
-    for p in overflow:
-        print(f"  no room for  {p['id']}  {p['title'][:60]}", file=sys.stderr)
     return 0
 
 
@@ -172,17 +149,19 @@ def main():
 
     sub.add_parser("explain", parents=[common], help="print the interest profile")
 
-    ac = sub.add_parser("accept", parents=[common],
-                        help="state/picks.json → the reading queue")
-    ac.add_argument("--keep", type=int, help="queue cap (default from .env)")
-    ac.add_argument("--dry-run", action="store_true")
+    sv = sub.add_parser("save", parents=[common], help="one the user chose → the reading list")
+    sv.add_argument("id")
+    sv.add_argument("--why", required=True, help="one line: why this one is worth their time")
+
+    ps = sub.add_parser("pass", parents=[common], help="not for them — never offered again")
+    ps.add_argument("ids", nargs="+")
 
     a = p.parse_args()
     log = (lambda *_: None) if getattr(a, "quiet", False) else (
         lambda m: print(m, file=sys.stderr))
     return {
         "fetch": cmd_fetch, "titles": cmd_titles, "show": cmd_show,
-        "explain": cmd_explain, "accept": cmd_accept,
+        "explain": cmd_explain, "save": cmd_save, "pass": cmd_pass,
     }.get(a.cmd or "titles", cmd_titles)(a, log)
 
 

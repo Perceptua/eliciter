@@ -261,10 +261,9 @@ def gather(log=print):
     profile = load()
     since = last_tuned(profile)
     stated = {name: getattr(config, name)() for name in TERM_LISTS}
-    # Papers come from the queue below, with rejections and since-last-tuning marks, so
-    # material's own read-papers section would only be a second copy.
-    data = material.gather(log=log, want_papers=False)
+    data = material.gather(log=log)
     q = status.Queue()
+    _add_finished(q)
 
     def row(p):
         decided = p.get("changed_at") or ""
@@ -303,6 +302,20 @@ def gather(log=print):
     data["term_stats"] = _term_stats(stated, q, swept)
     data["category_stats"] = _category_stats(q, swept)
     return data
+
+
+def _add_finished(q):
+    """Papers finished or given up on the reading list, put beside the older decisions in
+    `state/papers.json` for counting. In memory only: nothing here saves the queue."""
+    from . import books
+    for b in books.load():
+        aid = books.arxiv_id(b["access"])
+        status_name = {"finished": "read", "abandoned": "rejected"}.get(b["status"])
+        if b["kind"] == "book" or b["demo"] or not status_name or (aid and q.seen(aid)):
+            continue
+        q.papers[aid or b["ref"]] = {
+            "id": aid or b["ref"], "title": b["title"], "abstract": b["summary"],
+            "why": b["why"], "status": status_name, "changed_at": b["finished"]}
 
 
 def _swept():
@@ -350,7 +363,7 @@ def _category_stats(q, swept):
 
     Read papers in a category the profile does not sweep came in by search (or by a sweep
     under an older category list) — the clearest sign of a category worth adding. A swept
-    category with many papers and nothing read or queued from it is the case for dropping
+    category with many papers and nothing read or saved from it is the case for dropping
     one. Counts are by *primary* category, and a sweep fetches cross-listed papers too, so
     `swept` is non-zero for categories that were never asked for; those are left out unless
     a paper you decided on came from them."""

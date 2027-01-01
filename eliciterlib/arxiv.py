@@ -8,8 +8,8 @@ window, and hand it to `candidates.py`.
 **What is left here is transport, not judgement.** This module used to score every abstract
 against the interest profile and drop anything that matched no stated interest — a gate
 that, measured on one real week, decided 642 of 1160 papers were not worth showing anyone.
-Deciding which papers reach the reading queue is now a session's job over the candidate set
-(`eliciterlib/candidates.py`, and the `reading-queue` skill). `build_profile` stays, because
+Deciding which papers to recommend is now a session's job over the candidate set
+(`eliciterlib/candidates.py`, and the `find-reading` skill). `build_profile` stays, because
 ordering a long list by term overlap is still worth doing and still legible; it just no
 longer excludes anything.
 

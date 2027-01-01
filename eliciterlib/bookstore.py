@@ -1,18 +1,18 @@
 """The one module that writes into `books/`.
 
-`books/` is your reading list outside arxiv. Like `tweets/`, it lives in this repo but
+`books/` is your reading list: books, papers and essays. Like `tweets/`, it lives in this repo but
 holds a record of *you* — what you read and when — so it is gitignored and has exactly one
 writer, for acts you take in a session:
 
-  * adding a book (`scripts/books.sh add`), and
-  * updating one you already added — finishing it, abandoning it, fixing a date
-    (`scripts/books.sh update`).
+  * adding a work (`scripts/reading.sh add`, or **+ Add** on a search result in the UI), and
+  * updating one you already added — starting it, finishing it, abandoning it, fixing a date
+    (`scripts/reading.sh update`, or the buttons on the Reading tab).
 
 The write path is narrow. A book is one file, `<title>-<author>.md`, slugged; adding a book
 that is already there is refused (update it instead); every path is checked to stay inside
 the folder. The only thing that ever deletes is `clear_demo`, and it removes only files
-whose front matter says `demo: true` — the sample entries `scripts/books.sh demo` writes
-so the books card can be tried before there is a real list.
+whose front matter says `demo: true` — the sample entries `scripts/reading.sh demo` writes
+so the Reading tab can be tried before there is a real list.
 
 Every other module reads books through `books.py` and `readonly.books_dir()`.
 `tests/test_readonly.py::test_only_bookstore_writes_into_books` fails if anything else
@@ -20,9 +20,12 @@ writes here.
 """
 import os
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from . import books, config
+
+# A DOI resolves to the publisher's page, which is as often a paywall as not.
+_NOT_A_COPY = re.compile(r"^https?://(dx\.)?doi\.org/", re.I)
 
 _SAFE = re.compile(r"[^a-z0-9]+")
 
@@ -44,11 +47,19 @@ def validate(fields):
     out = {k: (str(fields.get(k) or "")).strip() for k in books.FIELDS}
     out["summary"] = (fields.get("summary") or "").strip()
     out["demo"] = bool(fields.get("demo"))
+    out["kind"] = out["kind"] or "book"
+    out["holds"] = out["holds"] or "summary"
     for k in ("title", "author"):
         if not out[k]:
-            raise BookStoreError(f"a book needs a {k}")
-        if "\n" in out[k]:
+            raise BookStoreError(f"an entry needs a {k}")
+    for k in books.FIELDS:
+        if "\n" in out[k] or "\r" in out[k]:
             raise BookStoreError(f"{k} must be one line")
+    if out["kind"] not in books.KINDS:
+        raise BookStoreError(f"kind {out['kind']!r} is not one of {', '.join(books.KINDS)}")
+    if out["holds"] not in books.HOLDS:
+        raise BookStoreError(f"holds {out['holds']!r} is not one of {', '.join(books.HOLDS)}")
+    _check_access(out["access"])
     if out["status"] not in books.STATUSES:
         raise BookStoreError(f"status {out['status']!r} is not one of "
                              f"{', '.join(books.STATUSES)}")
@@ -57,23 +68,40 @@ def validate(fields):
         out["finished"] = books.parse_date(out["finished"], "end date")
     except ValueError as e:
         raise BookStoreError(str(e))
-    if not out["started"]:
-        raise BookStoreError("a book needs a start date (past, or planned)")
-    if out["finished"] and out["finished"] < out["started"]:
+    # Something saved to read later has no dates yet, and nobody logs the day they began a
+    # twelve-page paper. A book under way or done does have one worth asking for.
+    if not out["started"] and out["kind"] == "book" and out["status"] != "planned":
+        raise BookStoreError("a book you have begun needs a start date")
+    if out["finished"] and out["started"] and out["finished"] < out["started"]:
         raise BookStoreError(f"end date {out['finished']} is before the start date "
                              f"{out['started']}")
     if out["finished"] and out["status"] in books.OPEN:
-        raise BookStoreError(f"a {out['status']} book has no end date yet — mark it "
+        raise BookStoreError(f"a {out['status']} {out['kind']} has no end date yet — mark it "
                              "finished or abandoned, or leave the end date out")
     return out
 
 
+def _check_access(access):
+    """The rule of the list: everything on it can be read. This is its shape; whether an
+    address really opens is for whoever adds it to have looked at."""
+    if access == books.OWNED:
+        return
+    if not access:
+        raise BookStoreError("an entry needs `access`: `owned`, or the address of a copy open "
+                             "on the web. Something behind a paywall does not go on the list")
+    if not re.match(r"https?://[^/\s]+\S*$", access):
+        raise BookStoreError(f"access {access!r} is neither `owned` nor a web address")
+    if _NOT_A_COPY.match(access):
+        raise BookStoreError("a DOI leads to the publisher, not to an open copy — give the "
+                             "address the text itself opens at")
+
+
 def render(b):
-    lines = ["---", f"title: {b['title']}", f"author: {b['author']}",
-             f"status: {b['status']}", f"started: {b['started']}"]
-    if b["finished"]:
-        lines.append(f"finished: {b['finished']}")
-    lines.append(f"added: {b['added']}")
+    lines = ["---", f"title: {b['title']}", f"author: {b['author']}"]
+    lines += [f"{k}: {b[k]}" for k in ("kind", "access", "status", "started", "finished",
+                                       "added", "why") if b[k]]
+    if b["holds"] != "summary":
+        lines.append(f"holds: {b['holds']}")
     if b.get("demo"):
         lines.append("demo: true")
     lines += ["---", b["summary"], ""]
@@ -98,10 +126,15 @@ def _write(path, body):
     os.replace(tmp, path)
 
 
-def add(title, author, status, started, finished="", summary="", demo=False, root=None):
-    """Save a new book. Returns `(filename, book)`. Refuses one already on the list."""
+def add(title, author, status, started="", finished="", summary="", demo=False, root=None,
+        kind="book", access="", why="", holds="summary"):
+    """Save a new entry. Returns `(filename, entry)`. Refuses one already on the list."""
+    aid = books.arxiv_id(access)
+    if aid and any(books.arxiv_id(b["access"]) == aid for b in books.load(root)):
+        raise BookStoreError(f"{title} is already on the list (arxiv {aid})")
     b = validate({"title": title, "author": author, "status": status, "started": started,
                   "finished": finished, "summary": summary, "demo": demo,
+                  "kind": kind, "access": access, "why": why, "holds": holds,
                   "added": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
     folder = _folder(root)
     name = slug(b["title"], b["author"])
@@ -122,12 +155,15 @@ def add(title, author, status, started, finished="", summary="", demo=False, roo
     return name, b
 
 
+CAN_UPDATE = {"status", "started", "finished", "summary", "title", "author", "kind",
+              "access", "why", "holds"}
+
+
 def update(ref, root=None, **changes):
-    """Change fields of a book already on the list (`status`, `started`, `finished`,
-    `summary`, `title`, `author`). The file keeps its name, so a ref stays stable even if
+    """Change fields of an entry already on the list (see `CAN_UPDATE`). The file keeps its name, so a ref stays stable even if
     the title is corrected. `finished=""` clears the end date. Returns the book."""
     current = books.find(ref, root)
-    unknown = set(changes) - {"status", "started", "finished", "summary", "title", "author"}
+    unknown = set(changes) - CAN_UPDATE
     if unknown:
         raise BookStoreError(f"cannot update {', '.join(sorted(unknown))}")
     merged = {**current, **{k: v for k, v in changes.items() if v is not None}}
@@ -135,6 +171,23 @@ def update(ref, root=None, **changes):
     folder = _folder(root)
     _write(_path(folder, current["ref"]), render(b))
     return b
+
+
+def mark(ref, status, today=None, root=None):
+    """Move an entry along, with the dates that follow from saying so today. What the
+    Reading tab's buttons do; a date that is not today's goes through `update`."""
+    b = books.find(ref, root)
+    today = today or date.today().isoformat()
+    changes = {"status": status}
+    if status in books.OPEN:
+        changes["finished"] = ""
+    else:
+        changes["finished"] = b["finished"] or today
+    # A planned start that has not come round yet is not when you started.
+    if status != "planned" and (b["started"] > today
+                                or (not b["started"] and (b["kind"] == "book" or status == "reading"))):
+        changes["started"] = today
+    return update(b["ref"], root=root, **changes)
 
 
 def clear_demo(root=None):

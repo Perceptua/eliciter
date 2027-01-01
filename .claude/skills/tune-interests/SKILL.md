@@ -1,11 +1,14 @@
 ---
 name: tune-interests
-description: Tune the arxiv interest profile — the categories the weekly sweep pulls from, and the interest and exclude terms it orders papers by — from what the user has been reading and writing, especially the papers they marked read (for interests and categories) and rejected (for excludes). Proposes changes with a reason each and asks for approval before saving anything. Use when the user wants to tune, update, review or look at their interests, exclude list or arxiv categories, asks why the sweep keeps surfacing the wrong papers or missing the right ones, or asks what the profile is. For choosing this week's papers use the reading-queue skill.
+description: Tune the arxiv interest profile — the interest and exclude terms that order what a search finds, and the arxiv categories a sweep pulls from — from what the user has been reading and writing, especially the papers they marked read (for interests and categories) and rejected (for excludes). Proposes changes with a reason each and asks for approval before saving anything. Use when the user wants to tune, update, review or look at their interests, exclude list or arxiv categories, asks why the sweep keeps surfacing the wrong papers or missing the right ones, or asks what the profile is. For finding something to read use the find-reading skill.
 ---
 
 # Tuning the interest profile
 
 `state/interests.json` holds three lists:
+
+The `find-reading` skill reads these lists as its filter on a topic search, and a sweep uses
+them directly.
 
     categories  the arxiv categories a sweep pulls from — what can be seen at all
     interests   what the user cares about — a paper scores on these
@@ -46,7 +49,7 @@ these lists, so never read it for them.
    - `category_stats` — per primary category: read, rejected and swept counts, and whether
      the profile sweeps it now. **A category with read papers that is not in the profile**
      means the user went and found those papers by search — the strongest case for adding
-     it. A swept category with a large swept count and nothing read or queued from it is
+     it. A swept category with a large swept count and nothing read or saved from it is
      costing the sweep its `ELICITER_ARXIV_MAX_RESULTS` budget, and is the case for
      dropping one. Counts are by primary category, and a sweep also fetches papers
      cross-listed into a swept category, so `swept` can be non-zero for a category that is
@@ -107,7 +110,7 @@ and `behavior` are different. So:
   so take it from the read papers' abstracts, not from how the user would describe the
   topic. Before proposing a phrase, check it matches at least one read paper or a fair
   number of swept ones — count with `rank.contains(text, term)` over
-  `state/candidates.json` and the queue. A phrase nobody writes matches nothing.
+  `state/candidates.json` and the papers they read. A phrase nobody writes matches nothing.
 - **An exclude must be the field's word, not the user's.** Before proposing one, check it
   matches none of the read papers. If it does, it would sink papers like the ones the user
   chose — say so, and don't propose it.
@@ -126,7 +129,7 @@ and `behavior` are different. So:
   papers across all categories, newest first; a large category (cs.LG, cs.AI, quant-ph
   run to hundreds a week) crowds the others toward the newest day or two. When proposing a
   large one, say so, and mention that the user may want to raise that cap in `.env`.
-- **Drop on silence.** A category that has been swept for weeks with nothing read, queued
+- **Drop on silence.** A category that has been swept for weeks with nothing read, saved
   or noted from it is costing budget for nothing.
 - Names are arxiv's own: an archive (`quant-ph`, `math`) or archive.subject (`cs.AI`,
   `physics.hist-ph`). The check rejects anything else.

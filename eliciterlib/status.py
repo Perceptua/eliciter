@@ -1,34 +1,18 @@
-"""The reading queue: which papers are waiting, read, or rejected.
+"""The papers you have decided about: read before the reading list, or turned down.
 
-The reading queue is not a fresh list each week — it is a **queue that persists**, capped at
-`ELICITER_ARXIV_KEEP` (default 3, set in `.env`). A sweep does not replace it; it tops it up. So a paper you have
-not got to yet is still there next week, and one you rejected never comes back.
+Until 2027-01-01 this was the arxiv reading queue, capped and topped up by a weekly sweep.
+What you keep now lives on the one reading list (`books.py`), and nothing waits here. What
+remains in `state/papers.json` does two jobs: a paper you **rejected** is never offered
+again, and both decisions are evidence when the interest profile is tuned.
 
-That is the whole reason status is stored rather than derived. Three facts have to survive
-a sweep, and none of them is recoverable from arxiv:
-
-  * **unread** — in the queue, waiting. This is what the Queue tab shows: what to read next.
-  * **read** — you read it. It leaves the queue, freeing a slot, and **starts being
-    prompted**: `signals()` below draws on read papers only.
-  * **rejected** — not for you. It leaves the queue and is never offered again, however
-    well it scores on a later sweep.
-
-Reading and writing are deliberately not the same stage (changed 2026-08-26). Prompting an
-unread paper asks for the one claim you would take from something you have not read, which
-is either a guess from the abstract or nothing at all. Marking it read is the signal that
-there is now a claim to write down, so that is when the prompt appears.
-
-State lives in `state/papers.json`, which is eliciter's own file. Nothing here writes to
-indexia or perceptua — the queue is a fact about *your reading*, not about either corpus.
+`scripts/sweep.sh pass` adds to it. Nothing here writes to indexia or perceptua.
 """
 import json
 import os
 from datetime import datetime, timezone
 
 from . import config
-from .signals import Signal
 
-ACTIVE = ("unread",)
 STATUSES = ("unread", "read", "rejected")
 
 
@@ -37,7 +21,7 @@ def _now():
 
 
 class Queue:
-    """The paper queue, loaded from and saved to `state/papers.json`."""
+    """The record, loaded from and saved to `state/papers.json`."""
 
     def __init__(self, path=None):
         self.path = path or os.path.join(config.out_dir("state"), "papers.json")
@@ -61,18 +45,11 @@ class Queue:
         os.replace(tmp, self.path)      # atomic: a crash mid-write cannot truncate the queue
         return self.path
 
-    # -- reading the queue ---------------------------------------------------
-    def active(self):
-        """Papers still awaiting you, best-scoring first — the Queue tab, in order."""
-        out = [p for p in self.papers.values() if p.get("status") in ACTIVE]
-        out.sort(key=lambda p: -float(p.get("score") or 0.0))
-        return out
-
     def by_status(self, status):
         return [p for p in self.papers.values() if p.get("status") == status]
 
     def seen(self, arxiv_id):
-        """True if this paper has ever been in the queue, whatever its status now.
+        """True if this paper has been decided about.
 
         Matched on the version-stripped id, so `2608.24545v2` next week is the same paper
         as `2608.24545v1` this week and a rejected paper does not return as a new revision.
@@ -95,47 +72,8 @@ class Queue:
         raise SystemExit(f"{needle!r} matches {len(hits)} papers — be more specific")
 
     # -- changing it ---------------------------------------------------------
-    def refill(self, candidates, limit=None):
-        """Top the queue up to `limit` with the best unseen candidates.
-
-        Returns (added, skipped_seen). Existing entries are never touched: a paper already
-        in the queue keeps its status, its score and the day it first appeared, so "how
-        long has this been sitting there" stays answerable.
-        """
-        limit = limit if limit is not None else config.i("ELICITER_ARXIV_KEEP")
-        room = max(0, limit - len(self.active()))
-        added, skipped = [], 0
-        for c in candidates:
-            if room <= 0:
-                break
-            if self.seen(c["id"]):
-                skipped += 1
-                continue
-            self.papers[c["id"]] = {
-                "id": c["id"],
-                "title": c.get("title", ""),
-                "abstract": c.get("abstract", ""),
-                "authors": c.get("authors", []),
-                "url": c.get("url", ""),
-                "primary_category": c.get("primary_category", ""),
-                "published": c.get("published", ""),
-                "score": c.get("score", 0.0),
-                "matched": c.get("matched", []),
-                "status": "unread",
-                "first_seen": _now(),
-                "changed_at": _now(),
-            }
-            added.append(self.papers[c["id"]])
-            room -= 1
-        return added, skipped
-
     def add(self, paper):
-        """Put one paper in the queue by hand, ignoring the cap.
-
-        The cap governs *automatic* top-up — how many papers a sweep is allowed to push at
-        you. A paper you went and found yourself is a decision, not a suggestion, so it
-        goes in even when the queue is full. Returns (entry, was_already_there).
-        """
+        """Record one paper, to be marked. Returns (entry, was_already_there)."""
         existing = self.find(paper["id"])
         if existing is not None:
             return existing, True
@@ -161,37 +99,10 @@ class Queue:
             raise SystemExit(f"unknown status {status!r} — one of {', '.join(STATUSES)}")
         p = self.find(needle)
         if p is None:
-            raise SystemExit(f"no paper matching {needle!r} in the queue")
+            raise SystemExit(f"no paper matching {needle!r} on record")
         p["status"] = status
         p["changed_at"] = _now()
         return p
-
-
-def signals(queue=None, log=None):
-    """Read papers, as signals — the single definition, used by the CLI and the web UI.
-
-    **Read, not unread.** A prompt asks for the claim you took from a paper, which only
-    exists once you have read it; an unread paper is a reading suggestion and the queue
-    already is one.
-
-    Ordered by most recently read. Papers never leave `papers.json`, so the read set only
-    grows, and score order would hand you the same two all-time favourites every week until
-    you rejected them. Recency instead means what you just finished is what gets asked
-    about, and a paper you read months ago falls below the round-robin cut on its own. The
-    relevance score still rides along on the signal — it orders the papers *within* a
-    rendered run, once this ordering has decided which ones make it in.
-    """
-    log = log or (lambda *_: None)
-    papers = sorted(queue.by_status("read") if queue is not None else Queue().by_status("read"),
-                    key=lambda p: (p.get("changed_at") or "", float(p.get("score") or 0.0)),
-                    reverse=True)
-    out = [Signal(source="arxiv", kind="paper",
-                  title=p.get("title", ""), detail=p.get("abstract", ""),
-                  ref=p.get("id", ""), score=float(p.get("score") or 0.0),
-                  meta={"paper": p})
-           for p in papers]
-    log(f"[papers] {len(out)} read, most recent first")
-    return out
 
 
 def _base_id(arxiv_id):

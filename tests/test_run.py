@@ -33,7 +33,7 @@ PROMPTS = [
          "text": "Thought comes to rest in knowledge."}]},
     {"title": "An argument", "because": "Both speak of rest.", "passages": [
         {"source": "misc", "ref": "a.md", "from": "You", "text": "first line\n\nthird line"},
-        {"source": "arxiv", "ref": "2609.1", "from": "Fedosov & al.", "text": "triggered by silence"}]},
+        {"source": "arxiv", "ref": "2609.00001v1", "from": "Fedosov & al.", "text": "triggered by silence"}]},
 ]
 
 MATERIAL = {
@@ -41,9 +41,13 @@ MATERIAL = {
         {"id": "20260905T014545161Z", "title": "Rest",
          "body": "If so,\nThought comes to rest\nin knowledge. And motion ends."}]}]},
     "misc": [{"ref": "a.md", "text": "first line\nsecond\nthird line"}],
-    "papers": {"read": [{"ref": "2609.1", "text": "action triggered by silence"}],
-               "waiting": [{"ref": "2609.2", "title": "unread"}]},
-    "books": [{"ref": "b.md", "text": "A novel about a whale."}],
+    "reading": [
+        {"ref": "goals.md", "kind": "paper", "status": "finished", "holds": "abstract",
+         "access": "https://arxiv.org/abs/2609.00001v1", "text": "action triggered by silence"},
+        {"ref": "later.md", "kind": "paper", "status": "planned", "holds": "abstract",
+         "access": "https://arxiv.org/abs/2609.00002v1", "text": "unread"},
+        {"ref": "b.md", "kind": "book", "status": "reading", "holds": "summary",
+         "access": "owned", "text": "A novel about a whale."}],
 }
 
 
@@ -151,7 +155,7 @@ class TestPresentation(unittest.TestCase):
     def test_sources_are_derived(self):
         out = render.validate(PROMPTS)
         self.assertEqual([(s["source"], s["ref"]) for s in out[1]["sources"]],
-                         [("misc", "a.md"), ("arxiv", "2609.1")])
+                         [("misc", "a.md"), ("reading", "2609.00001v1")])
 
     def test_rendered_passages_and_question(self):
         text = render.render(render.validate(PROMPTS))
@@ -171,11 +175,11 @@ class TestPresentation(unittest.TestCase):
         self.assertTrue(self.problems("misc", "a.md", "third line … first line"))
         self.assertTrue(self.problems("misc", "a.md", "…"))
         self.assertTrue(self.problems("misc", "nope.md", "first line"))
-        self.assertTrue(self.problems("arxiv", "2609.2", "unread"))
+        self.assertTrue(self.problems("reading", "later.md", "unread"))
 
     def test_a_book_summary_is_not_the_book(self):
-        self.assertTrue(self.problems("books", "b.md", "A novel about a whale."))
-        problems, unchecked = render.verify(self.one("books", "b.md", "Call me Ishmael."), MATERIAL)
+        self.assertTrue(self.problems("reading", "b.md", "A novel about a whale."))
+        problems, unchecked = render.verify(self.one("reading", "b.md", "Call me Ishmael."), MATERIAL)
         self.assertEqual((problems, len(unchecked)), ([], 1))
 
 
@@ -243,7 +247,7 @@ class TestBrief(unittest.TestCase):
 
     def test_seed_text_carries_the_passages(self):
         text = self.write.seed_text(render.validate(PROMPTS)[1])
-        for bit in ("> first line", "triggered by silence", "`2609.1`", "What do you say to these?"):
+        for bit in ("> first line", "triggered by silence", "`2609.00001v1`", "What do you say to these?"):
             self.assertIn(bit, text)
 
     def test_a_run_from_before_still_opens(self):

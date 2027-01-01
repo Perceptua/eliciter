@@ -25,8 +25,53 @@ class TestBookStore(unittest.TestCase):
         self._d.cleanup()
 
     def add(self, title, status="finished", started="2026-01-01", finished="", **kw):
+        kw.setdefault("access", "owned")
         return bookstore.add(title, kw.pop("author", "W. Shakespeare"), status, started,
                              finished=finished, root=self.root, **kw)
+
+    def test_everything_on_the_list_can_be_read(self):
+        """Owned, or open on the web. Nothing else is an entry."""
+        for bad in ("", "paywalled", "www.jstor.org/stable/1", "https://doi.org/10.2307/1",
+                    "javascript:alert(1)", "https://x.org/a b"):
+            with self.assertRaises(bookstore.BookStoreError, msg=bad):
+                self.add("Two Dogmas", kind="essay", access=bad)
+        self.assertEqual(os.listdir(self.root), [])
+        self.add("Two Dogmas", kind="essay", access="https://example.org/two-dogmas.pdf")
+        with self.assertRaises(bookstore.BookStoreError):
+            bookstore.update("two-dogmas-w-shakespeare", access="", root=self.root)
+
+    def test_an_entry_from_before_access_is_an_owned_book(self):
+        with open(os.path.join(self.root, "old.md"), "w") as fh:
+            fh.write("---\ntitle: Old\nauthor: A\nstatus: reading\nstarted: 2026-01-01\n---\nx\n")
+        b = books.find("old", self.root)
+        self.assertEqual((b["kind"], b["access"], b["holds"]), ("book", "owned", "summary"))
+        bookstore.update("old", status="finished", finished="2026-02-01", root=self.root)
+
+    def test_papers_resolve_by_arxiv_id_and_are_added_once(self):
+        name, _ = self.add("On Goals", status="planned", started="", kind="paper",
+                           access="https://arxiv.org/abs/2609.19448v1", holds="abstract",
+                           summary="We study goals.", why="Takes up your question.")
+        for ref in (name, "2609.19448", "2609.19448v2"):
+            self.assertEqual(books.find(ref, self.root)["title"], "On Goals")
+        with self.assertRaises(bookstore.BookStoreError):
+            self.add("On Goals, revised", status="planned", started="", kind="paper",
+                     access="https://arxiv.org/pdf/2609.19448v3")
+        b = books.find(name, self.root)
+        self.assertEqual((b["holds"], b["why"], b["started"]),
+                         ("abstract", "Takes up your question.", ""))
+
+    def test_mark_fills_in_the_dates(self):
+        name, _ = self.add("Process", status="planned", started="2027-04-01")
+        b = bookstore.mark(name, "reading", today="2027-01-02", root=self.root)
+        self.assertEqual((b["status"], b["started"]), ("reading", "2027-01-02"))
+        b = bookstore.mark(name, "finished", today="2027-01-09", root=self.root)
+        self.assertEqual((b["started"], b["finished"]), ("2027-01-02", "2027-01-09"))
+        b = bookstore.mark(name, "reading", today="2027-01-10", root=self.root)
+        self.assertEqual((b["started"], b["finished"]), ("2027-01-02", ""))
+        paper, _ = self.add("A Paper", status="planned", started="", kind="paper",
+                            access="https://example.org/a")
+        b = bookstore.mark(paper, "finished", today="2027-01-09", root=self.root)
+        self.assertEqual((b["started"], b["finished"]), ("", "2027-01-09"))
 
     def test_round_trip(self):
         name, _ = self.add("Hamlet", started="2026-01-04", finished="2026-01-18",
@@ -96,6 +141,44 @@ class TestBookStore(unittest.TestCase):
         self.add("Now", status="reading", started="2026-11-01")
         self.assertEqual([b["title"] for b in books.load(self.root)],
                          ["Now", "Next", "New", "NoEnd", "Mid", "Old"])
+
+
+class TestSweepChoices(unittest.TestCase):
+    """`sweep.sh save` and `pass`, against temp state."""
+
+    def test_save_and_pass(self):
+        import argparse
+        import contextlib
+        import importlib.util
+        import io
+        from unittest import mock
+        from eliciterlib import candidates, config, status
+        spec = importlib.util.spec_from_file_location("_sweep", os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "sweep.py"))
+        sweep = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sweep)
+        rows = [{"id": f"2612.0000{i}v1", "title": f"Paper {i}", "abstract": "a b c",
+                 "authors": ["A. B."], "url": f"http://arxiv.org/abs/2612.0000{i}v1"}
+                for i in (1, 2, 3)]
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(config, "out_dir", lambda name: d), \
+                mock.patch.object(config, "books_dir", lambda: d), \
+                contextlib.redirect_stdout(io.StringIO()):
+            candidates.write({"candidates": rows}, log=None)
+            sweep.cmd_save(argparse.Namespace(id="2612.00001v1", why="Because."), None)
+            [b] = books.load(d)
+            self.assertEqual((b["access"], b["why"], b["holds"], b["status"]),
+                             ("https://arxiv.org/abs/2612.00001v1", "Because.", "abstract", "planned"))
+            with self.assertRaises(SystemExit):        # already there, and never composed
+                sweep.cmd_save(argparse.Namespace(id="2612.00001v1", why="Again."), None)
+            with self.assertRaises(SystemExit):
+                sweep.cmd_save(argparse.Namespace(id="2612.99999", why="Invented."), None)
+            sweep.cmd_pass(argparse.Namespace(ids=["2612.00002v1"]), None)
+            self.assertTrue(status.Queue().seen("2612.00002v3"))
+            # The next sweep offers neither again.
+            with mock.patch("eliciterlib.arxiv.sweep", lambda **k: rows):
+                left = candidates.fetch(log=None)["candidates"]
+            self.assertEqual([c["id"] for c in left], ["2612.00003v1"])
 
 
 if __name__ == "__main__":

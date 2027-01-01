@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""Your reading list outside arxiv — add a book, update one, list them.
+"""Your reading list: books, papers and essays — add one, update one, list them.
 
-  scripts/books.sh                              # the list, newest read first
-  scripts/books.sh add --title "…" --author "…" --status reading --started 2026-11-02 \\
-                       [--finished 2026-11-20] --summary "…"
-  scripts/books.sh update <ref> --status finished --finished 2026-11-20
-  scripts/books.sh show <ref>                   # one book, summary included
-  scripts/books.sh demo                         # write 10 sample books (demo: true)
-  scripts/books.sh demo --clear                 # remove the sample books, and only them
+  scripts/reading.sh                              # the list: under way, to read, then done
+  scripts/reading.sh add --title "…" --author "…" --access owned \\
+                         --status reading --started 2026-11-02 --summary "…"
+  scripts/reading.sh add --kind paper --title "…" --author "…" --access https://… \\
+                         --why "…" --abstract "…"   # status defaults to planned
+  scripts/reading.sh update <ref> --status finished --finished 2026-11-20
+  scripts/reading.sh show <ref>                   # one entry, with its summary or abstract
+  scripts/reading.sh demo [--clear]               # write, or remove, the sample plays
 
-**A book is added in a conversation** (the `reading-list` skill): you say you want to add
-one, the session asks for the title, author, start date (past or planned), end date if you
-know it, and status, writes a short summary for later sessions to use as context, and calls
-`add`. Statuses: planned, reading, finished, abandoned. Dates are YYYY-MM-DD.
+**Everything on the list can be read**, so `--access` is required: `owned`, or the address
+of a copy open on the web. Open the address before saving it. Something behind a paywall can
+be mentioned to the user; it does not go here.
 
-`<ref>` is the book's filename in books/, with or without `.md` — `list` prints it.
-Each book is one file in books/ (gitignored), written only by `eliciterlib/bookstore.py`.
+Entries are added in a conversation (the `reading-list` skill). Statuses: planned, reading,
+finished, abandoned. Dates are YYYY-MM-DD. `<ref>` is the filename in books/, with or
+without `.md`, or an arxiv id. Each entry is one file there (gitignored), written only by
+`eliciterlib/bookstore.py`.
 """
 import argparse
 import os
@@ -31,7 +33,7 @@ from eliciterlib import books, bookstore                              # noqa: E4
 
 MARK = {"planned": "·", "reading": "▸", "finished": "✓", "abandoned": "✗"}
 
-# Sample plays, so the books card has something to page through before there is a real list.
+# Sample plays, so the Reading tab has something to page through before there is a real list.
 # Dated across 2026 so the order (and "load 10 more", with the two open ones) is visible.
 DEMO = [
     ("Hamlet", "finished", "2026-01-04", "2026-01-18",
@@ -76,30 +78,47 @@ DEMO = [
 ]
 
 
+GROUPS = (("under way", ("reading",)), ("to read", ("planned",)),
+          ("done", ("finished", "abandoned", "")))
+
+
 def show_list(items):
     if not items:
-        print("[books] the list is empty — add one with `scripts/books.sh add`, "
-              "or `scripts/books.sh demo` for samples")
+        print("[reading] the list is empty — add something with `scripts/reading.sh add`, "
+              "or `scripts/reading.sh demo` for samples")
         return
-    for b in items:
-        when = b["started"] + (f" → {b['finished']}" if b["finished"] else "")
-        demo = "  (demo)" if b["demo"] else ""
-        print(f"  {MARK.get(b['status'], '?')} {b['title']} — {b['author']}  "
-              f"[{b['status']}] {when}{demo}\n      {b['ref']}")
+    for label, statuses in GROUPS:
+        rows = [b for b in items if b["status"] in statuses]
+        if rows:
+            print(f"{label} ({len(rows)})")
+        for b in rows:
+            when = " → ".join(d for d in (b["started"], b["finished"]) if d)
+            print(f"  {MARK.get(b['status'], '?')} {b['title']} — {b['author']}  "
+                  f"[{b['kind']}, {b['status']}] {when}{'  (demo)' if b['demo'] else ''}\n"
+                  f"      {b['ref']}")
+            if b["access"] != books.OWNED:
+                print(f"      {b['access']}")
+            if b["why"] and b["status"] in books.OPEN:
+                print(f"      {b['why']}")
 
 
 def main():
-    p = argparse.ArgumentParser(prog="books", description=__doc__,
+    p = argparse.ArgumentParser(prog="reading", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("action", nargs="?", default="list",
                    choices=("list", "add", "update", "show", "demo"))
-    p.add_argument("ref", nargs="?", help="update/show: the book's filename in books/")
+    p.add_argument("ref", nargs="?", help="update/show: the filename in books/, or an arxiv id")
     p.add_argument("--title")
     p.add_argument("--author")
-    p.add_argument("--status", choices=books.STATUSES)
+    p.add_argument("--kind", choices=books.KINDS, help="default: book")
+    p.add_argument("--access", help="owned, or the address of an open copy (required by add)")
+    p.add_argument("--why", help="one line: why this one is worth your time")
+    p.add_argument("--status", choices=books.STATUSES, help="add: default planned")
     p.add_argument("--started", help="YYYY-MM-DD — past, or planned")
     p.add_argument("--finished", help="YYYY-MM-DD, if known (update: \"\" clears it)")
-    p.add_argument("--summary", help="a short account of the book, for later sessions")
+    text = p.add_mutually_exclusive_group()
+    text.add_argument("--summary", help="a short account of it, for later sessions")
+    text.add_argument("--abstract", help="a paper's own abstract, word for word")
     p.add_argument("--clear", action="store_true", help="demo: remove the sample books")
     a = p.parse_args()
 
@@ -111,35 +130,42 @@ def main():
                 p.error("show needs a <ref>")
             b = books.find(a.ref)
             show_list([b])
-            print(f"\n{b['summary'] or '(no summary)'}")
+            print(f"\n{b['holds']}: {b['summary'] or '(none)'}")
         elif a.action == "add":
-            name, b = bookstore.add(a.title, a.author, a.status, a.started,
-                                    finished=a.finished or "", summary=a.summary or "")
-            print(f"[books] added {b['title']} — {b['author']} [{b['status']}] → books/{name}")
+            name, b = bookstore.add(
+                a.title, a.author, a.status or "planned", a.started or "",
+                finished=a.finished or "", summary=a.abstract or a.summary or "",
+                kind=a.kind or "book", access=a.access or "", why=a.why or "",
+                holds="abstract" if a.abstract else "summary")
+            print(f"[reading] added {b['title']} — {b['author']} [{b['status']}] → books/{name}")
         elif a.action == "update":
             if not a.ref:
                 p.error("update needs a <ref>")
             b = bookstore.update(a.ref, status=a.status, started=a.started,
-                                 finished=a.finished, summary=a.summary,
-                                 title=a.title, author=a.author)
-            print(f"[books] updated {b['title']} — {b['author']} [{b['status']}]")
+                                 finished=a.finished, title=a.title, author=a.author,
+                                 kind=a.kind, access=a.access, why=a.why,
+                                 summary=a.abstract or a.summary,
+                                 holds="abstract" if a.abstract
+                                 else "summary" if a.summary else None)
+            print(f"[reading] updated {b['title']} — {b['author']} [{b['status']}]")
         elif a.action == "demo":
             if a.clear:
                 gone = bookstore.clear_demo()
-                print(f"[books] removed {len(gone)} sample book(s)")
+                print(f"[reading] removed {len(gone)} sample book(s)")
             else:
                 added = 0
                 for title, status, started, finished, summary in DEMO:
                     try:
                         bookstore.add(title, "William Shakespeare", status, started,
-                                      finished=finished, summary=summary, demo=True)
+                                      finished=finished, summary=summary, demo=True,
+                                      access=books.OWNED)
                         added += 1
                     except bookstore.BookStoreError:
                         pass                          # already there
-                print(f"[books] wrote {added} sample book(s) to {config.books_dir()} — "
-                      "`scripts/books.sh demo --clear` removes them")
+                print(f"[reading] wrote {added} sample book(s) to {config.books_dir()} — "
+                      "`scripts/reading.sh demo --clear` removes them")
     except (bookstore.BookStoreError, KeyError) as e:
-        print(f"[books] {e.args[0] if e.args else e}", file=sys.stderr)
+        print(f"[reading] {e.args[0] if e.args else e}", file=sys.stderr)
         return 1
     return 0
 
