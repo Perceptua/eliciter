@@ -59,7 +59,8 @@ Three fixed transcription choices, settled once so they don't need re-deciding p
 1. **Find the image.** Look directly in `misc/` (PNG/JPG/PDF, `misc/*.png` etc. — the same
    folder text and markdown files get dropped into; images just aren't read by `gather.sh`
    until this skill converts them). If several are present, handle one at a time and confirm
-   which if it's ambiguous which page is which.
+   which if it's ambiguous which page is which. A scanned PDF opens with the Read tool, a few
+   `pages` at a time; the whole PDF is one document and becomes one markdown file.
 
 2. **Transcribe** the full page verbatim, per the rule above.
 

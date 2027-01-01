@@ -37,7 +37,7 @@ Use WebSearch / WebFetch — eliciter has no research tool of its own here.
 
 - **If the prompt's source is on the reading list** (`reading`), `bash scripts/reading.sh show
   <ref>` gives its address. Read it, and its own reference list, before searching further
-  afield.
+  afield. If it is a PDF, `find-reading` says how to read and quote one.
 - **If the user needs sources for a claim**, search normally and hand back what you find
   with enough context to judge relevance — title, venue/date, the specific claim it
   supports. Don't just list links.
